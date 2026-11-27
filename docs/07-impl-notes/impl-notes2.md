@@ -73,6 +73,14 @@ external-mock/src/main/java/com/stylink/mock/
 
 **같이 고친 것:** `Reservation.stylistScheduleId` 누락 (DB `stylist_schedule_id` NOT NULL인데 Entity에 없었음 — validate는 "DB에만 있는 칸"을 검사하지 않음)
 
+**스캔 누락 발견 → `JpaConfig`로 해결:**
+- 앱의 `scanBasePackages("com.stylink")`는 빈 스캔에만 적용, Entity/Repository 스캔은 메인 클래스 패키지(`com.stylink.fo`)만 봄
+  → 그동안 Hibernate가 관리하는 Entity 0개, `ddl-auto: validate`도 사실상 아무것도 검사 안 했음
+- `domain/config/JpaAuditingConfig` → `JpaConfig`로 이름 변경 + `@EntityScan("com.stylink.domain.entity")` / `@EnableJpaRepositories("com.stylink.domain.repository")`
+- 처음으로 실제 validate가 돌자 Enum 칸 오류 발견: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 DB ENUM 타입으로 기대
+  → Enum 필드 13개에 `@JdbcTypeCode(SqlTypes.VARCHAR)` 추가 (DB는 VARCHAR 유지 — DB ENUM은 값 추가마다 ALTER 필요)
+- 검증: 임시 DB에 V1~V12 적용 후 컨텍스트 기동 → Entity 23 / Repository 23 / validate 통과, DB 칸 ↔ Entity 칸 양방향 누락 0
+
 ### A-3. InventoryLog 동반 저장 패턴 확립
 재고 상태가 변경될 때마다 InventoryLog를 **반드시** 함께 저장하는 구조.
 모든 Service 구현의 기준이 되므로 Phase A에서 패턴을 먼저 정의.

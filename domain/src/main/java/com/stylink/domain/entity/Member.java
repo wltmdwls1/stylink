@@ -5,6 +5,8 @@ import com.stylink.domain.enums.AuthStatus;
 import com.stylink.domain.enums.MemberGrade;
 import com.stylink.domain.enums.MemberStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -40,14 +42,17 @@ public class Member extends BaseEntity {
     private String name;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 20)
     private MemberStatus status;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "auth_status", nullable = false, length = 20)
     private AuthStatus authStatus;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "grade", nullable = false, length = 20)
     private MemberGrade grade;
 
