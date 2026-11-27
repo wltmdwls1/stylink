@@ -44,6 +44,19 @@
 > 재고 상태는 1차/2차 공통으로 관리.
 > **IN_TRANSIT은 2차 전용** — 1차는 Delivery 테이블이 배송 추적을 담당하므로 재고는 RESERVED → SOLD로 단순화.
 
+> **재고 구조 (V9, A-9): SKU(상품 옵션 = 상품+컬러+사이즈) 1행 + 상태별 수량 칸**
+> 아래 다이어그램의 화살표 = **수량이 칸에서 칸으로 옮겨짐** (옷 한 벌의 상태가 바뀌는 게 아님)
+> ```
+> ┌──────────── 베이직 티셔츠 / 블랙 / M ────────────┐
+> │ available_qty  reserved_qty  in_transit_qty  unsellable_qty │
+> │     3812           20             5              3          │
+> └─────────────────────────────────────────────────────────────┘
+> ```
+> - SOLD(판매완료)는 칸 없음 — 창고에서 나간 수량, 판매 수량은 주문(order_item)에서 계산
+> - 이동은 한 행 UPDATE (예: `available_qty - n, reserved_qty + n WHERE available_qty >= n`) — 0행이면 재고 부족
+> - 원인 추적은 `inventory_log`(quantity + order_id / reservation_id)와 `reservation_item`(수량)으로
+> - 한 벌씩 추적(바코드/RFID)이 필요해지면 WMS(창고관리시스템)로 분리 — 확장 포인트
+
 ### 1차 (온라인 주문)
 ```
             주문발생                 배송시작
@@ -95,18 +108,18 @@ AVAILABLE ──────────► RESERVED ─────────
 - 예약 COMPLETED 시 미구매 재고 → IN_TRANSIT 유지 (스타일리스트가 센터로 복귀 중) — 2차 전용
   - 가는 중/돌아오는 중 구분: 별도 상태 없이 예약 상태로 판단 (IN_PROGRESS = 가는 중, COMPLETED = 돌아오는 중)
   - 센터 도착 후 BO에서 직원이 직접 보고 **반납 확인(검수)** → 정상: AVAILABLE / 불량: UNSELLABLE
-  - 반납 확인 대상: 예약 COMPLETED + 재고 IN_TRANSIT + `reservation_item.returned_at` 비어 있음 → 확인 시 `returned_at` 기록
+  - 반납 확인 대상: 예약 COMPLETED + `reservation_item` 미반납 수량(`quantity - sold_qty - returned_qty`) > 0 → 확인 시 `returned_qty` 증가 + 재고 `in_transit_qty` → `available_qty`(정상) / `unsellable_qty`(불량)
   - 반납 확인 전까지 판매가능 재고에 포함되지 않음 → 차에 있는 옷이 1차 온라인에서 팔리는 문제 방지
   - 반납 확인은 **센터 직원(BO)** 이 함 — 옷을 가진 스타일리스트가 직접 반납 완료 처리하지 않음 (넘겨주는 사람 ≠ 확인하는 사람, 미반납인데 AVAILABLE이 되어 실물 없는 재고가 팔리는 문제 방지)
-  - 배치: COMPLETED 후 일정 시간(예: 24시간)이 지나도 IN_TRANSIT인 재고 → **해당 스타일리스트 + 담당 매니저**(`stylist.manager_id`) 알림(Mock). 상태 자동 변경 안 함 (실물 확인 필요)
+  - 배치: COMPLETED 후 일정 시간(예: 24시간)이 지나도 미반납 수량이 남은 예약 → **해당 스타일리스트 + 담당 매니저**(`stylist.manager_id`) 알림(Mock). 상태 자동 변경 안 함 (실물 확인 필요)
     - 담당 매니저는 스타일리스트마다 고정 (예약할 때마다 정하지 않음, 소속 변경은 BO에서 수정)
     - 확장 포인트: 단계별 알림(24시간 스타일리스트 → 48시간 매니저), 지역 관리, 중복 알림 방지 방식
 - **확장 포인트** (현재 범위 밖): UNSELLABLE 이후 처리(세탁/수선/폐기), 미반납 재고 분실 처리 — 2차 전용
-- 동시 주문 발생 시 → 한 건만 RESERVED 성공, 나머지는 실패 처리 (낙관적 락)
+- 동시 주문 발생 시 → 남은 수량만큼만 RESERVED 성공, 초과분은 실패 처리 (조건부 UPDATE 또는 낙관적 락 — 구현 시 결정, DB CHECK로 음수 수량 최종 차단)
 - **2차 현장 판매** — 2차 전용
   - 현장 재고는 IN_TRANSIT → 1차 `reserve()`/`sell()`(AVAILABLE/RESERVED 기준) 대신 현장 전용 메서드 사용
   - 현장 주문 생성 시 재고를 새로 잡지 않음 (이미 이 예약에 묶여 차에 실린 옷) — 상태 IN_TRANSIT 그대로
-  - 현장 결제 성공 → IN_TRANSIT → SOLD (reason: `SOLD_BY_FIELD_SALE`)
+  - 현장 결제 성공 → IN_TRANSIT → SOLD (reason: `SOLD_BY_FIELD_SALE`) + `reservation_item.sold_qty` 증가
   - 현장 결제 실패 → **재고 그대로 IN_TRANSIT** (`release()` 금지 — AVAILABLE이 되면 차에 있는 옷이 온라인에서 팔림) → 미구매와 같이 센터 반납 검수
 - **1차 반품 검수** — 1차 전용 (2차 현장 판매는 반품 불가, 확장 포인트 — 확장 시 같은 검수 방식 재사용)
   - 택배 회수 도착(배송 RETURNED)만으로는 재고를 바꾸지 않음 → 센터 직원이 BO에서 검수
