@@ -21,9 +21,12 @@ public class CartItem extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "cart_id", nullable = false)
-    private Long cartId;
+    // 객체 참조 (B) — 장바구니의 일부
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cart_id", nullable = false)
+    private Cart cart;
 
+    // ID 참조 (A) — 상품 카탈로그는 다른 영역
     @Column(name = "option_id", nullable = false)
     private Long optionId;
 

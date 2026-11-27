@@ -24,8 +24,10 @@ public class ProductOption extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "product_id", nullable = false)
-    private Long productId;
+    // 객체 참조 (B) — 상품과 같이 등록되는 상품의 일부, 옵션 표시 시 상품명이 항상 필요
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
 
     @Column(name = "color", nullable = false, length = 30)
     private String color;

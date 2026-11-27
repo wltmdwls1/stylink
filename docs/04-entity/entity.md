@@ -1,7 +1,8 @@
 # JPA Entity 설계서
 
-> ERD를 기반으로 JPA Entity 클래스 구조를 정의합니다.
-> 실제 구현은 이 문서를 참고하여 직접 작성합니다.
+> 실제 코드(`domain/src/main/java/com/stylink/domain`) 기준 — Entity / Enum 코드 블록은 소스에서 그대로 옮김
+> 테이블 구조는 [ERD](../03-erd/erd.md), 그림은 [1차](../03-erd/erd-diagram-1st.md) / [2차](../03-erd/erd-diagram-2nd.md)
+> Lombok(`@Getter`, `@NoArgsConstructor(access = PROTECTED)` 등)과 import는 생략
 
 ---
 
@@ -9,11 +10,27 @@
 
 | 항목 | 결정 | 이유 |
 |------|------|------|
-| 연관관계 방향 | **단방향 우선** | 불필요한 역방향 참조 제거, 복잡도 감소 |
-| Fetch 전략 | **ALL LAZY** | N+1 문제는 JPQL fetch join으로 명시적 제어 |
-| BaseEntity | **일반/로그 분리** | append-only 테이블에 불필요한 수정자 컬럼 제거 |
-| 상태값 | **Enum + 한글 설명** | `private final String description` 패턴 |
-| 낙관적 락 | **Inventory만 @Version** | 동시 RESERVED 중복 방지 핵심 |
+| 연관관계 | **같은 묶음 안은 객체 참조(B), 밖은 ID 참조(A)** | 아래 기준 참고 — 필요한 곳만 객체로 엮어 N+1·프록시 부담 최소화 |
+| 연관관계 방향 | **단방향(자식 → 부모)만** | 부모 쪽 컬렉션(@OneToMany)은 두지 않음 — 필요 시 서비스 구현 때 결정 |
+| Fetch 전략 | **ALL LAZY** | N+1은 JPQL fetch join으로 명시적 제어 |
+| BaseEntity | **일반/로그 분리** | 일반: 작성자/작성일자/수정자/수정일자, 로그(INSERT 전용): 작성자/작성일자 |
+| 상태값 | **Enum + 한글 설명** | `private final String description` 패턴, `@Enumerated(EnumType.STRING)` |
+| 낙관적 락(@Version) | **Inventory, Order, StylistSchedule** | 재고 동시 예약 / 결제 vs 만료 배치 / 일정 중복 예약 방지 |
+
+### 연관관계 기준: A(ID 참조) vs B(객체 참조)
+
+질문 하나: **"이게 저것 없이 따로 존재할 수 있나?"**
+
+**B — 객체 참조(`@ManyToOne` / `@OneToOne`)**: 아래 3가지를 모두 만족
+1. 생명주기가 붙어 있음 — 부모와 같이 생기고, 부모 없이 의미 없음
+2. 거의 항상 같이 씀 — 자식을 볼 때 부모 정보도 대부분 필요
+3. 자식 → 부모 방향 (N:1 또는 1:1)
+
+**A — ID 참조(`Long xxxId`)**: 하나라도 해당
+- 각자 따로 살아감 (회원은 주문 없이도 존재, 상품은 주문과 무관하게 바뀜)
+- 다른 업무 영역 (주문 ↔ 결제/배송, 재고 ↔ 상품 카탈로그, 1차 ↔ 2차)
+- 이력/로그 테이블 (쓰기만 함, 원본을 객체로 끌고 올 이유 없음)
+- 락이 걸리는 대상 (재고, 일정 — 엮인 객체가 같이 로딩되면 안 됨)
 
 ---
 
@@ -22,60 +39,70 @@
 ### BaseEntity (일반 테이블용)
 
 ```java
-@Getter
+/**
+ * 일반 엔티티 공통 필드 (작성자 / 작성일자 / 수정자 / 수정일자)
+ * UPDATE가 발생하는 엔티티에 사용
+ *
+ * 4칸 모두 JPA Auditing이 자동으로 채움 — Service에서 직접 세팅하지 않음
+ * 작성자/수정자 값: MEMBER:id / ADMIN:id / STYLIST:id / SYSTEM (각 앱 모듈의 AuditorAware가 결정)
+ */
 @MappedSuperclass
 @EntityListeners(AuditingEntityListener.class)
 public abstract class BaseEntity {
 
     @CreatedBy
-    @Column(nullable = false, updatable = false, length = 50)
-    private String createdBy;        // 작성자 — MEMBER:id / ADMIN:id / STYLIST:id / SYSTEM
+    @Column(name = "created_by", nullable = false, updatable = false, length = 50)
+    private String createdBy;
 
     @CreatedDate
-    @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt; // 작성일자
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
 
     @LastModifiedBy
-    @Column(nullable = false, length = 50)
-    private String updatedBy;        // 수정자
+    @Column(name = "updated_by", nullable = false, length = 50)
+    private String updatedBy;
 
     @LastModifiedDate
-    @Column(nullable = false)
-    private LocalDateTime updatedAt; // 수정일자
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
 }
 ```
 
-> 4칸 모두 JPA Auditing 자동 처리 — Service에서 직접 세팅하지 않음 (V10)
-> 작성자/수정자 값은 문자열 하나에 유형까지 포함 (member/admin/stylist ID가 겹치므로) — 별도 `_type` 칸 없음
-
----
-
-### BaseLogEntity (append-only 테이블용)
+### BaseLogEntity (이력 테이블용, INSERT 전용)
 
 ```java
-@Getter
+/**
+ * 이력 로그 엔티티 공통 필드 (작성자 / 작성일자만)
+ * INSERT만 발생하는 append-only 엔티티에 사용 — 수정이 없으므로 수정자/수정일자 없음
+ * (ProductHistory, OrderHistory, InventoryLog 등)
+ */
 @MappedSuperclass
 @EntityListeners(AuditingEntityListener.class)
 public abstract class BaseLogEntity {
 
     @CreatedBy
-    @Column(nullable = false, updatable = false, length = 50)
-    private String createdBy;        // 작성자
+    @Column(name = "created_by", nullable = false, updatable = false, length = 50)
+    private String createdBy;
 
     @CreatedDate
-    @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt; // 작성일자
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
 }
 ```
 
-**적용 테이블:** `ProductHistory`, `OrderItem`, `OrderHistory`, `InventoryLog`, `OutboundApiLog`, `InboundApiLog`, `Wishlist`
-> INSERT 전용 — 수정이 없으므로 수정자/수정일자 없음
-
----
-
-### AuditingConfig
+### JpaAuditingConfig
 
 ```java
+/**
+ * JPA Auditing — 작성일자/수정일자 + 작성자/수정자 자동 기록
+ *
+ * 작성자/수정자는 "지금 누가 요청했나"를 알아야 하는데, 그 정보(Spring Security)는 앱 모듈에만 있음
+ * → domain은 Security에 의존하지 않고, 각 앱 모듈이 "auditorProvider" 빈(AuditorAware)을 제공
+ *   - fo-api: MEMBER:id
+ *   - bo-api: ADMIN:id / STYLIST:id
+ *   - batch:  SYSTEM
+ *   - 로그인 정보가 없으면(회원가입 등) SYSTEM
+ */
 @Configuration
 @EnableJpaAuditing(auditorAwareRef = "auditorProvider")
 public class JpaAuditingConfig {
@@ -83,6 +110,7 @@ public class JpaAuditingConfig {
 ```
 
 **작성자/수정자 결정 — 앱 모듈마다 `auditorProvider` 빈(`AuditorConfig`) 제공**
+
 | 모듈 | 값 | 근거 |
 |------|----|------|
 | fo-api | `MEMBER:{id}` | JwtAuthenticationFilter가 SecurityContext에 넣은 ID |
@@ -96,27 +124,44 @@ public class JpaAuditingConfig {
 
 ## Enum 목록
 
+#### 공통 / 회원
+
 ### MemberStatus
+
 ```java
 public enum MemberStatus {
+
     ACTIVE("정상"),
     WITHDRAWN("탈퇴");
+
+    private final String description;
 }
 ```
 
 ### AuthStatus
+
 ```java
 public enum AuthStatus {
+
     UNVERIFIED("인증대기"),
     VERIFIED("인증완료");
+
+    private final String description;
 }
 ```
 
 ### MemberGrade
+
 ```java
+/**
+ * 회원 등급
+ * 누적 구매금액(구매확정 기준) 100만원 이상 → VIP, 강등 없음 (연간 갱신은 확장 포인트)
+ * maxStylingItems — 2차 출장 시 들고 갈 수 있는 옷 최대 개수 (찜 목록 중 선택)
+ */
 public enum MemberGrade {
-    NORMAL("일반회원", 5),   // 2차 출장 시 옷 최대 5벌
-    VIP("VIP", 10);          // 최대 10벌 + 출장비 1회 무료
+
+    NORMAL("일반회원", 5),
+    VIP("VIP", 10);         // 누적 구매 100만원 이상 / 출장비 1회 무료
 
     private final String description;
     private final int maxStylingItems;
@@ -124,121 +169,181 @@ public enum MemberGrade {
 ```
 
 ### AdminRole
+
 ```java
 public enum AdminRole {
+
     SUPER_ADMIN("최고관리자"),
     MANAGER("매니저");
+
+    private final String description;
 }
 ```
+
+#### 재고 (1차/2차 공통)
 
 ### InventoryStatus
+
 ```java
+/**
+ * 재고 상태
+ * 1차(온라인): AVAILABLE → RESERVED → SOLD
+ *              반품: SOLD → (택배 회수 후 BO 반품 검수) → AVAILABLE(정상) / UNSELLABLE(불량)
+ * 2차(출장):   AVAILABLE → RESERVED → IN_TRANSIT → SOLD
+ *              미구매: IN_TRANSIT → (센터 복귀 후 BO 반납 확인) → AVAILABLE(정상) / UNSELLABLE(불량)
+ */
 public enum InventoryStatus {
-    AVAILABLE("판매가능"),
-    RESERVED("예약됨"),
-    IN_TRANSIT("이동중"),   // 2차 전용
-    SOLD("판매완료"),
-    UNSELLABLE("판매불가"); // 검수 불량 — 1차 반품 / 2차 반납 공통
+
+    AVAILABLE("판매가능"),    // 주문/예약 가능한 정상 재고
+    RESERVED("예약됨"),       // 주문 또는 예약으로 선점된 재고 (1차/2차 공통)
+    IN_TRANSIT("이동중"),     // 스타일리스트 출장을 위해 이동 중 (2차 전용)
+    SOLD("판매완료"),         // 최종 판매 완료
+    UNSELLABLE("판매불가");   // 검수 불량 (1차 반품 / 2차 반납 공통) — 이후 처리는 확장 포인트
+
+    private final String description;
 }
 ```
+
+### InventoryChangeReason
+
+```java
+/**
+ * 재고 상태 변경 이유 (이벤트 타입)
+ * InventoryLog.reason 에서 사용
+ */
+public enum InventoryChangeReason {
+
+    RESERVED_BY_ORDER("주문으로 예약됨"),
+    RESERVED_BY_RESERVATION("출장예약으로 예약됨"),
+    RELEASED_BY_ORDER_CANCEL("주문 취소로 해제"),
+    RELEASED_BY_ORDER_FAIL("결제 실패로 해제"),
+    RELEASED_BY_RESERVATION_CANCEL("예약 취소로 해제"),
+    RELEASED_BY_BATCH_EXPIRED("배치 만료로 해제"),
+    IN_TRANSIT_BY_RESERVATION("출장 시작으로 이동"),
+    SOLD_BY_ORDER("온라인 주문으로 판매완료"),
+    SOLD_BY_FIELD_SALE("현장 판매로 판매완료"),
+    // 반품/반납 검수 — 결과 상태는 InventoryLog previous/new_status에 있으므로 설명은 원인만
+    // 반품 = 고객이 산 걸 돌려줌(1차, SOLD→) / 반납 = 안 산 옷이 센터로 돌아옴(2차, IN_TRANSIT→)
+    RESTORED_BY_RETURN("반품 정상"),                // 1차 전용 — SOLD→AVAILABLE (BO 반품 검수 정상)
+    UNSELLABLE_BY_RETURN("반품 불량"),              // 1차 전용 — SOLD→UNSELLABLE (BO 반품 검수 불량)
+    RESTORED_BY_RETURN_CHECK("반납 정상"),          // 2차 전용 — IN_TRANSIT→AVAILABLE (BO 반납 확인 정상)
+    UNSELLABLE_BY_RETURN_CHECK("반납 불량");        // 2차 전용 — IN_TRANSIT→UNSELLABLE (BO 반납 확인 불량)
+
+    private final String description;
+}
+```
+
+#### 주문 / 결제 / 배송
 
 ### OrderStatus
+
 ```java
+/**
+ * 주문 상태
+ * 1차 ONLINE: PENDING → PAID → IN_PREPARATION → IN_DELIVERY → DELIVERED → (7일 경과) PURCHASE_CONFIRMED
+ * 2차 FIELD:  PENDING → PAID (끝)
+ */
 public enum OrderStatus {
-    PENDING("결제대기"),
-    PAID("결제완료"),
-    IN_PREPARATION("상품준비중"),
-    SHIPPED("배송중"),
-    DELIVERED("배송완료"),
-    PURCHASE_CONFIRMED("구매확정"),  // 1차 전용 — 배송완료 7일 경과(batch), 누적 구매금액 반영 (V8)
-    FAILED("결제실패"),
-    CANCELLED("주문취소"),
-    RETURN_REQUESTED("반품요청"),
-    RETURNED("반품완료");
+
+    PENDING("결제대기"),             // 주문 생성 완료, 결제 대기 중
+    PAID("결제완료"),                // 결제 완료
+    IN_PREPARATION("상품준비중"),    // 상품 준비 중
+    IN_DELIVERY("배송중"),           // 배송 시작 → 이후 취소 불가
+    DELIVERED("배송완료"),           // 배송 완료 → 7일 이내 반품 요청 가능
+    PURCHASE_CONFIRMED("구매확정"),  // 1차 전용 — 배송완료 7일 경과(batch) → 반품 불가, 누적 구매금액 반영
+    FAILED("결제실패"),              // 결제 실패
+    CANCELLED("주문취소"),           // 주문 취소 (IN_DELIVERY 이전만 가능)
+    RETURN_REQUESTED("반품요청"),    // 배송완료 후 7일 이내 반품 요청
+    RETURNED("반품완료");            // BO 반품 검수 완료 → 재고 AVAILABLE/UNSELLABLE + 환불
+
+    private final String description;
 }
 ```
 
-### OrderType (V6)
+### OrderType
+
 ```java
+/**
+ * 주문 유형 (V6)
+ * ONLINE — 1차 온라인 주문: 결제 → 배송, 결제대기 15분 만료 배치 대상
+ * FIELD  — 2차 출장 현장 주문: 출장 끝날 때 현장 결제 1회 (고른 옷 합계 + 출장비), 배송 없음, PAID에서 끝 (반품 불가 — 확장 포인트)
+ *          예약 1건당 PAID 현장 주문 최대 1건 / 산 옷이 없으면 출장비만 (출장비 0원이면 주문 안 만듦)
+ * OFFLINE이라 부르지 않는 이유: "오프라인 매장 방문"은 범위 제외 항목이라 혼동 방지
+ */
 public enum OrderType {
-    ONLINE("온라인"),   // 1차 — 결제 → 배송, 결제대기 만료 배치 대상
-    FIELD("현장");      // 2차 — 출장 끝날 때 현장 결제 1회 (옷 + 출장비), 배송 없음, PAID에서 끝
+
+    ONLINE("온라인"),
+    FIELD("현장");
+
+    private final String description;
 }
 ```
 
 ### PaymentStatus
+
 ```java
+/**
+ * 결제 상태 (Mock 기반)
+ * 배송 시작(IN_DELIVERY) 전 → 취소(CANCEL) 처리
+ * 배송 시작(IN_DELIVERY) 후 → 환불(REFUND) 처리
+ */
 public enum PaymentStatus {
-    PENDING("결제대기"),
-    SUCCESS("결제완료"),
-    FAILED("결제실패"),
-    CANCEL_REQUESTED("취소요청"),
-    CANCELLED("취소완료"),
-    REFUND_REQUESTED("환불요청"),
-    REFUNDED("환불완료");
+
+    PENDING("결제대기"),              // 결제 요청 중
+    SUCCESS("결제완료"),              // 결제 승인 완료
+    FAILED("결제실패"),               // 결제 실패 → 주문 FAILED + 재고 RESERVED 해제
+    CANCEL_REQUESTED("취소요청"),    // 취소 요청 중 (배송 시작(IN_DELIVERY) 전)
+    CANCELLED("취소완료"),            // 결제 취소 완료
+    REFUND_REQUESTED("환불요청"),    // 환불 요청 중 (배송 시작(IN_DELIVERY) 후 반품)
+    REFUNDED("환불완료");             // 환불 완료
+
+    private final String description;
 }
 ```
 
 ### DeliveryStatus
+
 ```java
+/**
+ * 배송 상태 (Mock 기반, 1차 온라인 전용)
+ * READY → IN_DELIVERY → DELIVERED
+ */
 public enum DeliveryStatus {
-    READY("배송준비"),
-    SHIPPED("배송중"),
-    DELIVERED("배송완료"),
-    RETURN_REQUESTED("반품요청"),
-    RETURNED("반품완료");
+
+    READY("배송준비"),              // 배송 준비 중
+    IN_DELIVERY("배송중"),          // 배송 시작
+    DELIVERED("배송완료"),          // 배송 완료
+    RETURN_REQUESTED("반품요청"),   // 반품 요청
+    RETURNED("반품완료");           // 반품 완료 → Order RETURNED + 재고 AVAILABLE 복구 + 환불 처리 연계
+
+    private final String description;
 }
 ```
 
-### ApiType (OutboundApiLog용)
-```java
-public enum ApiType {
-    PG("PG결제"),
-    DELIVERY("배송"),
-    NOTIFICATION("알림"),
-    AUTH("본인인증");
-}
-```
+#### 2차 (출장)
 
-### ApiSource (InboundApiLog용)
+### ReservationStatus
+
 ```java
-public enum ApiSource {
-    DELIVERY("배송"),
-    STYLIST("스타일리스트"),
-    NOTIFICATION("알림"),
-    AUTH("인증");
+/**
+ * 예약 상태 (2차 O2O 출장 스타일링)
+ * CONFIRMED → IN_PROGRESS → COMPLETED
+ * 고객이 가능 일정 선택 시 즉시 자동 확정 (PENDING 없음)
+ */
+public enum ReservationStatus {
+
+    CONFIRMED("예약확정"),    // 고객이 가능 일정 선택 시 즉시 자동 확정 — StylistSchedule BOOKED + 재고 RESERVED
+    IN_PROGRESS("진행중"),    // 스타일리스트 출장 시작 → 재고 IN_TRANSIT 처리, 이후 취소 불가
+    COMPLETED("완료"),        // 현장 스타일링 종료 (reservation.completed_at 기록) — 구매 옷은 현장 주문으로 SOLD, 미구매 옷은 IN_TRANSIT 유지 → 센터 반납 검수
+    CANCELLED("취소");        // 예약 취소 (IN_PROGRESS 이전만 가능)
+
+    private final String description;
 }
 ```
 
 ---
 
-## Entity 상세
-
----
-
-### Category
-
-```java
-@Entity
-@Table(name = "category")
-public class Category extends BaseEntity {
-
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(nullable = false, length = 50)
-    private String name;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "parent_id")
-    private Category parent;     // null = 대분류
-}
-```
-
-**연관관계:** 자기참조 (대분류/중분류 2단계)
-**특이사항:** children 컬렉션 없음 (단방향) — 하위 목록은 Repository에서 조회
-
----
+## Entity 상세 — 회원 / 관리자
 
 ### Member
 
@@ -247,48 +352,49 @@ public class Category extends BaseEntity {
 @Table(name = "member")
 public class Member extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 100)
+    @Column(name = "email", nullable = false, unique = true, length = 100)
     private String email;
 
-    @Column(nullable = false)
-    private String password;                 // BCrypt 암호화
+    // BCrypt 암호화 (단방향)
+    @Column(name = "password", nullable = false, length = 255)
+    private String password;
 
-    @Column(nullable = false, length = 50)
+    // AES256(CBC/GCM) 암호화 — 복호화 가능, 화면 표시용
+    @Column(name = "phone", nullable = false, length = 255)
+    private String phone;
+
+    // SHA-256 해시 — 단방향, 중복체크/검색/인증용
+    @Column(name = "phone_hash", nullable = false, unique = true, length = 64)
+    private String phoneHash;
+
+    @Column(name = "name", nullable = false, length = 50)
     private String name;
 
-    @Column(nullable = false, unique = true)
-    private String phone;                    // AES256 암호화 저장
-
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(name = "status", nullable = false, length = 20)
     private MemberStatus status;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(name = "auth_status", nullable = false, length = 20)
     private AuthStatus authStatus;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(name = "grade", nullable = false, length = 20)
     private MemberGrade grade;
 
-    @Column(nullable = false)
-    private Long totalPurchaseAmount = 0L;
+    // 누적 구매 금액 (VIP 등급 판단 기준)
+    @Column(name = "total_purchase_amount", nullable = false, precision = 12, scale = 0)
+    private BigDecimal totalPurchaseAmount;
 
-    @Column(nullable = false)
-    private boolean freeTravelUsed = false;   // VIP 출장비 1회 무료 사용 여부 (V8)
+    // VIP 출장비 1회 무료 사용 여부 (V8) — 24시간 전 고객 취소 / 회사 사정 취소 시에만 false로 복구
+    @Column(name = "free_travel_used", nullable = false)
+    private boolean freeTravelUsed = false;
 }
 ```
-
-**특이사항:**
-- `password` → BCrypt 해시값 저장
-- `phone` → AES256 암호화 저장, 응답 시 마스킹 처리 (010-****-5678)
-- 스타일링 스펙 정보(height/weight 등)는 `MemberProfile`로 분리 — 2차 서비스에서만 사용
-- Wishlist, Cart, Order와의 연관관계는 각 테이블에서 단방향으로 참조
-
----
 
 ### MemberProfile
 
@@ -297,33 +403,31 @@ public class Member extends BaseEntity {
 @Table(name = "member_profile")
 public class MemberProfile extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // 객체 참조 (B) — 회원가입 때 같이 생성되는 회원의 일부 (1:1, 단방향)
+    // FK가 member_profile 쪽에 있으므로 LAZY 정상 동작
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id", nullable = false, unique = true)
     private Member member;
 
-    @Column
-    private Integer height;                  // 키 (cm)
+    @Column(name = "height")
+    private Integer height;
 
-    @Column
-    private Integer weight;                  // 몸무게 (kg)
+    @Column(name = "weight")
+    private Integer weight;
 
-    @Column(length = 10)
-    private String topSize;                  // 상의 사이즈 (S/M/L/XL 등)
+    // 상의 사이즈 (S, M, L, XL 등)
+    @Column(name = "top_size", length = 10)
+    private String topSize;
 
-    @Column(length = 10)
-    private String bottomSize;               // 하의 사이즈
+    // 하의 사이즈 (28, 30 등)
+    @Column(name = "bottom_size", length = 10)
+    private String bottomSize;
 }
 ```
-
-**특이사항:**
-- 2차 O2O 출장 스타일링에서만 필요한 스타일링 스펙 정보
-- 회원가입 시 빈 레코드로 생성, 이후 선택 입력
-- 2차 예약 신청 시 ReservationService에서 필수 여부 체크
-
----
 
 ### Admin
 
@@ -332,25 +436,49 @@ public class MemberProfile extends BaseEntity {
 @Table(name = "admin")
 public class Admin extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 100)
+    @Column(name = "email", nullable = false, unique = true, length = 100)
     private String email;
 
-    @Column(nullable = false)
-    private String password;                 // BCrypt 암호화
+    // BCrypt 암호화 (단방향)
+    @Column(name = "password", nullable = false, length = 255)
+    private String password;
 
-    @Column(nullable = false, length = 50)
+    @Column(name = "name", nullable = false, length = 50)
     private String name;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(name = "role", nullable = false, length = 20)
     private AdminRole role;
 }
 ```
 
 ---
+
+## Entity 상세 — 상품 / 재고 (1차/2차 공통)
+
+### Category
+
+```java
+@Entity
+@Table(name = "category")
+public class Category extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "name", nullable = false, length = 50)
+    private String name;
+
+    // 셀프 참조 (부모 카테고리) - nullable: 최상위 카테고리는 null
+    @Column(name = "parent_id")
+    private Long parentId;
+}
+```
 
 ### Product
 
@@ -359,108 +487,207 @@ public class Admin extends BaseEntity {
 @Table(name = "product")
 public class Product extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "category_id", nullable = false)
-    private Category category;
+    @Column(name = "category_id", nullable = false)
+    private Long categoryId;
 
-    @Column(nullable = false, length = 100)
+    @Column(name = "name", nullable = false, length = 100)
     private String name;
 
-    @Column(nullable = false)
-    private Long price;
+    @Column(name = "price", nullable = false, precision = 10, scale = 0)
+    private BigDecimal price;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
-    @Column(length = 500)
+    @Column(name = "image_url", length = 500)
     private String imageUrl;
 }
 ```
 
-**특이사항:**
-- 현재 상품 정보(name, price 등)를 직접 보유
-- 변경 시 변경 전 값을 `ProductHistory`에 INSERT 후 Product UPDATE
-- 현재 상품 조회: `productRepository.findById(id)` — 필터 없이 바로 조회
-
----
-
 ### ProductHistory
 
 ```java
+/**
+ * 상품 변경 이력 (append-only)
+ * 상품 정보 변경 시 새 레코드 INSERT
+ * OrderItem이 주문 시점의 상품 정보를 참조할 때 사용
+ */
 @Entity
 @Table(name = "product_history")
 public class ProductHistory extends BaseLogEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
-
-    @Column(nullable = false, length = 100)
-    private String name;                    // 변경 전 상품명
-
-    @Column(nullable = false)
-    private Long price;                     // 변경 전 가격
-
-    @Column(columnDefinition = "TEXT")
-    private String description;             // 변경 전 상품 설명
-
-    @Column(length = 500)
-    private String imageUrl;                // 변경 전 이미지
-}
-```
-
-**append-only 이력 로그:**
-- 상품 정보(name, price 등) 변경 시 변경 전 값을 INSERT
-- 현재 값은 Product에 있으므로 isCurrent 불필요
-- `BaseLogEntity` 적용 — 작성자(created_by), 작성일자(created_at)만 존재
-- 용도: 관리자 분쟁 해결 — "언제 가격이 얼마였는가" 운영 기준 데이터
-
----
-
-### ProductOption (SKU) — V9
-
-```java
-@Entity
-@Table(name = "product_option",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"product_id", "color", "size"}))
-public class ProductOption extends BaseEntity {
-
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(name = "product_id", nullable = false)
     private Long productId;
 
-    @Column(nullable = false, length = 30)
-    private String color;                  // 예: 블랙
+    @Column(name = "name", nullable = false, length = 100)
+    private String name;
 
-    @Column(nullable = false, length = 10)
-    private String size;                   // 예: M
+    @Column(name = "price", nullable = false, precision = 10, scale = 0)
+    private BigDecimal price;
+
+    @Column(name = "description", columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
 }
 ```
 
-**특이사항:**
-- 손님이 실제로 고르는 단위 (상품 + 컬러 + 사이즈)
-- Inventory / CartItem / OrderItem / ReservationItem 모두 옵션을 참조
-- 가격은 Product에 있음 (옵션별 가격 차이는 확장 포인트)
+### ProductOption
+
+```java
+/**
+ * 상품 옵션 (SKU) — 손님이 실제로 고르는 단위 (상품 + 컬러 + 사이즈)
+ * 예: 베이직 티셔츠 / 블랙 / M
+ *
+ * 재고(Inventory)는 옵션당 1행
+ * 가격은 Product에 있음 (옵션별 가격 차이는 확장 포인트)
+ */
+@Entity
+@Table(name = "product_option",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"product_id", "color", "size"}))
+public class ProductOption extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    // 객체 참조 (B) — 상품과 같이 등록되는 상품의 일부, 옵션 표시 시 상품명이 항상 필요
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+    @Column(name = "color", nullable = false, length = 30)
+    private String color;
+
+    @Column(name = "size", nullable = false, length = 10)
+    private String size;
+}
+```
+
+### Inventory
+
+```java
+/**
+ * 재고 (⭐ 핵심 엔티티) — SKU(ProductOption)당 1행, 상태별 수량 칸
+ *
+ * 상태 이동 = 수량을 칸에서 칸으로 옮김 (한 행 UPDATE)
+ * 1차(온라인): available → reserved → (배송 시작 시 SOLD, 칸에서 빠짐)
+ *              결제 실패/만료: reserved → available
+ *              반품 검수: (SOLD) → available(정상) / unsellable(불량)
+ * 2차(출장):   available → reserved → in_transit → (현장 결제 시 SOLD, 칸에서 빠짐)
+ *              예약 취소: reserved → available
+ *              반납 확인: in_transit → available(정상) / unsellable(불량)
+ *
+ * SOLD(판매완료)는 칸 없음 — 판매 수량은 주문(OrderItem)에서 계산
+ * 동시성 제어 방식(조건부 UPDATE vs @Version)은 InventoryService 구현 시 결정
+ */
+@Entity
+@Table(name = "inventory")
+public class Inventory extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "option_id", nullable = false, unique = true)
+    private Long optionId;
+
+    // AVAILABLE(판매가능)
+    @Column(name = "available_qty", nullable = false)
+    private int availableQty;
+
+    // RESERVED(예약됨) — 1차 주문 / 2차 예약 공통
+    @Column(name = "reserved_qty", nullable = false)
+    private int reservedQty;
+
+    // IN_TRANSIT(이동중) — 2차 전용
+    @Column(name = "in_transit_qty", nullable = false)
+    private int inTransitQty;
+
+    // UNSELLABLE(판매불가) — 1차 반품 불량 / 2차 반납 불량
+    @Column(name = "unsellable_qty", nullable = false)
+    private int unsellableQty;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+}
+```
+
+### InventoryLog
+
+```java
+/**
+ * 재고 수량 이동 이력 (append-only) — "몇 개가 어디서 어디로, 무엇 때문에"
+ * 한 벌씩 추적하지 않으므로 원인 주문/예약을 함께 남김 (입고 등 원인 없으면 둘 다 null)
+ */
+@Entity
+@Table(name = "inventory_log")
+public class InventoryLog extends BaseLogEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "inventory_id", nullable = false)
+    private Long inventoryId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "previous_status", nullable = false, length = 20)
+    private InventoryStatus previousStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "new_status", nullable = false, length = 20)
+    private InventoryStatus newStatus;
+
+    // 옮겨진 수량 (항상 양수)
+    @Column(name = "quantity", nullable = false)
+    private int quantity;
+
+    // 이벤트 타입 Enum (필수)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reason", nullable = false, length = 30)
+    private InventoryChangeReason reason;
+
+    // 원인 주문 (1차 주문 / 2차 현장 주문)
+    @Column(name = "order_id")
+    private Long orderId;
+
+    // 원인 예약 (2차)
+    @Column(name = "reservation_id")
+    private Long reservationId;
+
+    // 추가 맥락 (자유텍스트, 불량 사유 등)
+    @Column(name = "description", length = 255)
+    private String description;
+}
+```
 
 ---
+
+## Entity 상세 — 1차 (온라인): 찜 / 장바구니 / 주문 / 결제 / 배송
+
+> Order / OrderItem / OrderHistory / Payment는 2차 현장 주문(FIELD)에서도 사용
 
 ### Wishlist
 
 ```java
 @Entity
 @Table(name = "wishlist",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"member_id", "product_id"}))
-public class Wishlist extends BaseLogEntity {   // INSERT/DELETE 전용
+        uniqueConstraints = @UniqueConstraint(columnNames = {"member_id", "product_id"}))
+public class Wishlist extends BaseLogEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(name = "member_id", nullable = false)
@@ -471,12 +698,6 @@ public class Wishlist extends BaseLogEntity {   // INSERT/DELETE 전용
 }
 ```
 
-**특이사항:**
-- 찜은 "고객 + 상품" 관심 목록만 — 수량/메모 없음
-- 사이즈/컬러와 몇 벌은 2차 예약 시 ReservationItem, 스타일리스트 요청 메모는 `Reservation.requestMemo`(V11)
-
----
-
 ### Cart
 
 ```java
@@ -484,352 +705,479 @@ public class Wishlist extends BaseLogEntity {   // INSERT/DELETE 전용
 @Table(name = "cart")
 public class Cart extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "member_id", nullable = false, unique = true)
-    private Member member;
+    // 회원 1명에 장바구니 1개
+    @Column(name = "member_id", nullable = false, unique = true)
+    private Long memberId;
 }
 ```
-
-**특이사항:** Member와 1:1 관계, CartItem은 CartItemRepository에서 cart_id로 조회
-
----
 
 ### CartItem
 
 ```java
+/**
+ * 장바구니 상품 (1차 온라인)
+ * SKU(ProductOption) 단위로 담김 — 같은 SKU를 또 담으면 행 추가 대신 quantity 증가
+ */
 @Entity
 @Table(name = "cart_item",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"cart_id", "option_id"}))
+        uniqueConstraints = @UniqueConstraint(columnNames = {"cart_id", "option_id"}))
 public class CartItem extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "cart_id", nullable = false)
-    private Long cartId;
+    // 객체 참조 (B) — 장바구니의 일부
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cart_id", nullable = false)
+    private Cart cart;
 
+    // ID 참조 (A) — 상품 카탈로그는 다른 영역
     @Column(name = "option_id", nullable = false)
-    private Long optionId;                 // SKU 단위 (V9)
+    private Long optionId;
 
-    @Column(nullable = false)
-    private int quantity;                  // 같은 SKU 또 담으면 증가 (V9)
+    @Column(name = "quantity", nullable = false)
+    private int quantity;
 }
 ```
 
-**특이사항:** 1차 전용
-
----
-
-### Order ⭐
+### Order
 
 ```java
+/**
+ * 주문 — 1차 온라인(ONLINE) + 2차 출장 현장(FIELD) 공용
+ * 테이블명: orders (order는 SQL 예약어)
+ * FIELD 주문: 배송 없음, PENDING → PAID(끝) / FAILED, 반품 불가(확장 포인트)
+ */
 @Entity
-@Table(name = "orders")           // order는 SQL 예약어 → orders로 매핑
+@Table(name = "orders")
 public class Order extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 30)
-    private String orderNo;        // 예: ORD-20260513-00001
+    // 고객 노출용 주문번호 (ORD+날짜8자리+시퀀스5자리)
+    @Column(name = "order_number", nullable = false, unique = true, length = 16)
+    private String orderNumber;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "member_id", nullable = false)
-    private Member member;
+    @Column(name = "member_id", nullable = false)
+    private Long memberId;
+
+    // 주문 유형 (V6) — 결제대기 만료 배치는 ONLINE만 대상
+    @Enumerated(EnumType.STRING)
+    @Column(name = "order_type", nullable = false, length = 20)
+    private OrderType orderType;
+
+    // [2차] 현장 주문일 때만 — 어느 출장 예약에서 나온 주문인지 (ONLINE은 null)
+    @Column(name = "reservation_id")
+    private Long reservationId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private OrderType orderType;   // ONLINE(1차) / FIELD(2차) — V6
-
-    private Long reservationId;    // 2차 FIELD일 때만 — 출장 예약 연결 (V6)
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
+    @Column(name = "status", nullable = false, length = 30)
     private OrderStatus status;
 
-    @Column(nullable = false)
-    private Long totalPrice;
+    @Column(name = "total_amount", nullable = false, precision = 12, scale = 0)
+    private BigDecimal totalAmount;
+
+    // 낙관적 락 — 결제(PENDING→PAID)와 만료 배치(PENDING→FAILED)가 동시에 바꾸면 늦은 쪽 실패
+    // 주의: 벌크 UPDATE(JPQL/네이티브)는 @Version을 확인하지 않음 → 배치는 엔티티 단위로 변경
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
 }
 ```
-
-**특이사항:**
-- 테이블명 `orders` — `order`는 SQL 예약어
-- `orderNo` 생성 규칙: `ORD-{yyyyMMdd}-{5자리 시퀀스}`
-- OrderItem, OrderHistory, Payment, Delivery는 각 Repository에서 order_id로 조회
-- FIELD 주문은 Delivery 없음, `PENDING → PAID`(끝) / `FAILED`만 사용
-
----
 
 ### OrderItem
 
 ```java
+/**
+ * 주문 상품 (append-only — 생성 후 변경 없음, 1차 ONLINE / 2차 FIELD 공통)
+ * 주문 시점의 상품명·옵션·단가를 스냅샷으로 저장
+ */
 @Entity
 @Table(name = "order_item")
-public class OrderItem extends BaseLogEntity {   // append-only
+public class OrderItem extends BaseLogEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    // 객체 참조 (B) — 주문과 같이 생성, 주문 없이 의미 없음, 주문 상세에서 항상 같이 조회
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", nullable = false)
+    private Order order;
+
+    // ID 참조 (A) — 상품 카탈로그는 다른 영역
+    @Column(name = "option_id", nullable = false)
+    private Long optionId;
+
+    // 주문 시점 상품명 스냅샷
+    @Column(name = "name", nullable = false, length = 100)
+    private String name;
+
+    // 주문 시점 옵션 스냅샷 (예: 블랙 / M)
+    @Column(name = "option_name", nullable = false, length = 50)
+    private String optionName;
+
+    // 주문 시점 단가 스냅샷
+    @Column(name = "price", nullable = false)
+    private Long price;
+
+    @Column(name = "quantity", nullable = false)
+    private int quantity;
+}
+```
+
+### OrderHistory
+
+```java
+/**
+ * 주문 상태 변경 이력 (append-only)
+ */
+@Entity
+@Table(name = "order_history")
+public class OrderHistory extends BaseLogEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(name = "order_id", nullable = false)
     private Long orderId;
 
-    @Column(name = "option_id", nullable = false)
-    private Long optionId;                 // SKU 단위 (V9)
-
-    @Column(nullable = false, length = 100)
-    private String name;                   // 주문 시점 상품명 스냅샷
-
-    @Column(nullable = false, length = 50)
-    private String optionName;             // 주문 시점 옵션 스냅샷 "블랙 / M" (V9)
-
-    @Column(nullable = false)
-    private Long price;                    // 주문 시점 단가 스냅샷
-
-    @Column(nullable = false)
-    private int quantity;                  // (V9)
-}
-```
-
-**특이사항:**
-- `name`, `optionName`, `price` → 주문 당시 스냅샷 (상품 정보 변경돼도 유지, 고객 기준 진실)
-- 주문 시점에 `Product.name`, `Product.price`, `ProductOption.color/size`를 복사해서 저장
-- 1차 ONLINE / 2차 FIELD 공통
-
----
-
-### OrderHistory
-
-```java
-@Entity
-@Table(name = "order_history")
-public class OrderHistory extends BaseLogEntity {
-
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id", nullable = false)
-    private Order order;
-
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
+    @Column(name = "status", nullable = false, length = 30)
     private OrderStatus status;
-
-    @Column(length = 255)
-    private String description;
 }
 ```
-
-**특이사항:** append-only — `BaseLogEntity` 적용, 수정 없음
-
----
-
-### Inventory ⭐ 핵심
-
-```java
-@Entity
-@Table(name = "inventory")
-public class Inventory extends BaseEntity {
-
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "option_id", nullable = false, unique = true)
-    private Long optionId;                 // SKU당 1행 (V9)
-
-    private int availableQty;              // AVAILABLE(판매가능)
-    private int reservedQty;               // RESERVED(예약됨) — 1차/2차 공통
-    private int inTransitQty;              // IN_TRANSIT(이동중) — 2차 전용
-    private int unsellableQty;             // UNSELLABLE(판매불가) — 1차 반품 불량 / 2차 반납 불량
-
-    @Version
-    @Column(nullable = false)
-    private Long version;
-}
-```
-
-**특이사항:**
-- V9(A-9): 옷 한 벌 = 1행 → **SKU 1행 + 상태별 수량 칸**. 상태 이동 = 수량을 칸에서 칸으로
-- SOLD(판매완료)는 칸 없음 — 판매 수량은 OrderItem에서 계산
-- 동시성 제어: 조건부 UPDATE(`WHERE available_qty >= n`) vs `@Version` — InventoryService 구현 시 결정
-- DB CHECK로 음수 수량 최종 차단
-
----
-
-### InventoryLog
-
-```java
-@Entity
-@Table(name = "inventory_log")
-public class InventoryLog extends BaseLogEntity {
-
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "inventory_id", nullable = false)
-    private Long inventoryId;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private InventoryStatus previousStatus;   // 어느 칸에서
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private InventoryStatus newStatus;        // 어느 칸으로
-
-    private int quantity;                     // 옮겨진 수량, 항상 양수 (V9)
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    private InventoryChangeReason reason;     // 이벤트 타입 Enum
-
-    private Long orderId;                     // 원인 주문, nullable (V9)
-    private Long reservationId;               // 원인 예약 (2차), nullable (V9)
-
-    @Column(length = 255)
-    private String description;               // 추가 맥락 (불량 사유 등)
-}
-```
-
-**특이사항:** append-only — `BaseLogEntity` 적용. 한 벌씩 추적하지 않으므로 원인 주문/예약을 함께 남김
-
----
 
 ### Payment
 
 ```java
+/**
+ * 결제 (Mock 기반)
+ * 배송 시작(IN_DELIVERY) 전 → 취소(CANCELLED)
+ * 배송 시작(IN_DELIVERY) 후 → 환불(REFUNDED)
+ */
 @Entity
 @Table(name = "payment")
 public class Payment extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id", nullable = false, unique = true)
-    private Order order;
+    @Column(name = "order_id", nullable = false, unique = true)
+    private Long orderId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
+    @Column(name = "status", nullable = false, length = 30)
     private PaymentStatus status;
 
-    @Column(nullable = false)
-    private Long amount;
+    @Column(name = "amount", nullable = false, precision = 12, scale = 0)
+    private BigDecimal amount;
 
-    @Column(length = 100)
-    private String pgTransactionId;        // Mock PG 거래 ID
+    // PG사 거래 ID (Mock)
+    @Column(name = "pg_transaction_id", length = 100)
+    private String pgTransactionId;
 
-    // [1차] 결제 실패 사유 (V5) — FAILED일 때만 값 있음, 원문은 outbound_api_log
-    @Column(length = 50)
-    private String failCode;               // PG 에러코드 그대로 / PG_CONNECTION_FAILED / PG_TIMEOUT
+    // [1차] 결제 실패 사유 — FAILED일 때만 값 있음 (V5)
+    // PG 거절: PG 에러코드 그대로 / PG 응답 없음: 우리 코드 (PG_CONNECTION_FAILED, PG_TIMEOUT)
+    // PG 요청/응답 원문은 outbound_api_log에 별도 저장
+    @Column(name = "fail_code", length = 50)
+    private String failCode;
 
-    @Column(length = 255)
+    @Column(name = "fail_message", length = 255)
     private String failMessage;
 }
 ```
 
----
-
 ### Delivery
 
 ```java
+/**
+ * 배송 (Mock 기반, 1차 온라인 전용)
+ * RETURNED 시 → Order 상태 변경 + 재고 복구 + 환불 처리 연계
+ */
 @Entity
 @Table(name = "delivery")
 public class Delivery extends BaseEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id", nullable = false, unique = true)
-    private Order order;
+    @Column(name = "order_id", nullable = false, unique = true)
+    private Long orderId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
+    @Column(name = "status", nullable = false, length = 30)
     private DeliveryStatus status;
 
-    @Column(length = 50)
-    private String trackingNo;             // Mock 운송장 번호
+    @Column(name = "zip_code", nullable = false, length = 10)
+    private String zipCode;
 
-    @Column(nullable = false, length = 255)
+    @Column(name = "address", nullable = false, length = 255)
     private String address;
 
-    private LocalDateTime deliveredAt;     // 배송완료 시각 — 반품 가능 7일·구매확정 기준 (V8)
+    @Column(name = "address_detail", length = 100)
+    private String addressDetail;
+
+    // 운송장 번호 (Mock)
+    @Column(name = "tracking_number", length = 100)
+    private String trackingNumber;
+
+    // 배송완료 시각 (V8) — DELIVERED 전환 시 기록 / 반품 가능 7일·구매확정 batch 기준 (1차)
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
 }
 ```
 
 ---
+
+## Entity 상세 — 2차 (O2O 출장)
+
+### Stylist
+
+```java
+@Entity
+@Table(name = "stylist")
+public class Stylist extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    // 담당 매니저 (admin.id, MANAGER 권한만) — 스타일리스트마다 고정, 반납 지연 알림 대상 (2차, V7)
+    @Column(name = "manager_id", nullable = false)
+    private Long managerId;
+
+    @Column(name = "name", nullable = false, length = 50)
+    private String name;
+
+    @Column(name = "email", nullable = false, unique = true, length = 100)
+    private String email;
+
+    // BCrypt 단방향 해시 — bo-api 로그인용 (Admin과 별도 계정 체계)
+    @Column(name = "password", nullable = false, length = 255)
+    private String password;
+
+    // AES256(CBC/GCM) 암호화 — 복호화 가능, 화면 표시용
+    @Column(name = "phone", nullable = false, length = 255)
+    private String phone;
+
+    // SHA-256 해시 — 단방향, 중복체크/검색/인증용
+    @Column(name = "phone_hash", nullable = false, unique = true, length = 64)
+    private String phoneHash;
+
+    @Column(name = "profile_image_url", length = 500)
+    private String profileImageUrl;
+}
+```
+
+### StylistSchedule
+
+```java
+/**
+ * 스타일리스트 가능 일정 (2차 O2O 출장 스타일링)
+ * 예약 확정 시 is_booked = true (동시성 제어 필수 — 중복 예약 방지)
+ * 예약 취소 시 is_booked = false 복구
+ */
+@Entity
+@Table(name = "stylist_schedule")
+public class StylistSchedule extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "stylist_id", nullable = false)
+    private Long stylistId;
+
+    @Column(name = "available_at", nullable = false)
+    private LocalDateTime availableAt;
+
+    @Column(name = "is_booked", nullable = false)
+    private boolean isBooked = false;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+}
+```
+
+### Reservation
+
+```java
+/**
+ * 예약 (2차 O2O 출장 스타일링)
+ * 고객이 가능 일정 선택 시 즉시 CONFIRMED — StylistSchedule BOOKED + 재고 RESERVED
+ * IN_PROGRESS 시점: 재고 IN_TRANSIT (이후 취소 불가)
+ */
+@Entity
+@Table(name = "reservation")
+public class Reservation extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "member_id", nullable = false)
+    private Long memberId;
+
+    @Column(name = "stylist_id", nullable = false)
+    private Long stylistId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
+    private ReservationStatus status;
+
+    // 출장 예정 일시 (CONFIRMED 시점에 확정)
+    @Column(name = "scheduled_at")
+    private LocalDateTime scheduledAt;
+
+    // 출장지 우편번호 — 서비스 지역 판단 (현재 서울 한정: 앞 두 자리 01~08)
+    @Column(name = "zip_code", nullable = false, length = 10)
+    private String zipCode;
+
+    // 출장 주소
+    @Column(name = "address", length = 255)
+    private String address;
+
+    // 고객 요청 메모 (V11) — 예약할 때 스타일리스트에게 남기는 요청 사항, 선택 입력
+    @Column(name = "request_memo", length = 500)
+    private String requestMemo;
+
+    // 출장비 (V8) — 예약 시점 금액 저장 (일반 20,000 / VIP 1회 무료면 0), 현장 결제 때 옷값과 합산 / 누적 구매금액 제외
+    @Column(name = "travel_fee", nullable = false)
+    private Long travelFee;
+
+    // 출장 시작 시각 — IN_PROGRESS 전환 시 기록 (V6, styling_session에서 이동)
+    @Column(name = "started_at")
+    private LocalDateTime startedAt;
+
+    // 현장 완료 시각 — COMPLETED 전환 시 기록 (V6) / 반납 지연 알림 배치의 "완료 후 24시간" 기준
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+}
+```
+
+### ReservationItem
+
+```java
+/**
+ * 예약 상품 (2차 O2O 출장 스타일링) — 예약 1건에 SKU별로 몇 벌 가져가는지
+ * 1차 OrderItem과 같은 역할
+ *
+ * 미반납 수량 = quantity - soldQty - returnedQty → 반납 확인 / 반납 지연 알림 대상
+ * 옷 최대 개수(일반 5 / VIP 10)는 예약의 quantity 합계로 검사
+ */
+@Entity
+@Table(name = "reservation_item",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"reservation_id", "option_id"}))
+public class ReservationItem extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    // 객체 참조 (B) — 예약과 같이 생성되는 예약의 일부
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reservation_id", nullable = false)
+    private Reservation reservation;
+
+    // ID 참조 (A) — 상품 카탈로그는 다른 영역
+    @Column(name = "option_id", nullable = false)
+    private Long optionId;
+
+    // 가져간 수량
+    @Column(name = "quantity", nullable = false)
+    private int quantity;
+
+    // 현장 구매 수량 (현장 결제 성공 시)
+    @Column(name = "sold_qty", nullable = false)
+    private int soldQty;
+
+    // 반납 확인 수량 (BO 반납 검수 시, 정상+불량)
+    @Column(name = "returned_qty", nullable = false)
+    private int returnedQty;
+}
+```
+
+---
+
+## Entity 상세 — 외부 연동 로그
 
 ### OutboundApiLog
 
 ```java
+/**
+ * 외부 API 호출 로그 (아웃바운드, append-only)
+ * PG / 배송 / 알림 / 인증 Mock 호출 기록
+ */
 @Entity
 @Table(name = "outbound_api_log")
 public class OutboundApiLog extends BaseLogEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    private ApiType apiType;
+    // 연관 주문 ID
+    @Column(name = "order_id")
+    private Long orderId;
 
-    @Column(columnDefinition = "JSON")
+    // 호출 대상 시스템 (PG, DELIVERY, NOTIFICATION, AUTH)
+    @Column(name = "api_type", nullable = false, length = 30)
+    private String apiType;
+
+    @Column(name = "request_body", columnDefinition = "TEXT")
     private String requestBody;
 
-    @Column(columnDefinition = "JSON")
+    @Column(name = "response_body", columnDefinition = "TEXT")
     private String responseBody;
 
-    @Column
+    @Column(name = "status_code")
     private Integer statusCode;
-
-    @Column(nullable = false)
-    private Boolean success;
-
-    @Column(length = 50)
-    private String relatedId;              // 관련 주문번호 / 예약번호
-
-    @Column(nullable = false)
-    private LocalDateTime calledAt;
 }
 ```
-
----
 
 ### InboundApiLog
 
 ```java
+/**
+ * 외부 API 수신 로그 (인바운드, append-only)
+ * 외부 시스템으로부터 수신된 콜백/이벤트 기록 (배송 상태 콜백 등)
+ */
 @Entity
 @Table(name = "inbound_api_log")
 public class InboundApiLog extends BaseLogEntity {
 
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    private ApiSource source;
+    // 연관 주문 ID
+    @Column(name = "order_id")
+    private Long orderId;
 
-    @Column(columnDefinition = "JSON")
+    // 호출 출처 시스템 (DELIVERY, PG 등)
+    @Column(name = "api_source", nullable = false, length = 30)
+    private String apiSource;
+
+    @Column(name = "request_body", columnDefinition = "TEXT")
     private String requestBody;
 
-    @Column(columnDefinition = "JSON")
+    @Column(name = "response_body", columnDefinition = "TEXT")
     private String responseBody;
 
-    @Column
+    @Column(name = "status_code")
     private Integer statusCode;
-
-    @Column(nullable = false)
-    private Boolean success;
-
-    @Column(length = 50)
-    private String relatedId;
-
-    @Column(nullable = false)
-    private LocalDateTime receivedAt;
 }
 ```
 
@@ -837,23 +1185,32 @@ public class InboundApiLog extends BaseLogEntity {
 
 ## 연관관계 요약
 
-| Entity | 연관관계 | 대상 | 방향 |
-|--------|---------|------|------|
-| Category | @ManyToOne | Category (self) | 단방향 |
-| MemberProfile | @OneToOne | Member | 단방향 |
-| Product | @ManyToOne | Category | 단방향 |
-| ProductHistory | @ManyToOne | Product | 단방향 |
-| Wishlist | @ManyToOne | Member, Product | 단방향 |
-| Cart | @OneToOne | Member | 단방향 |
-| ProductOption | N:1 (ID 참조) | Product | 단방향 (V9) |
-| CartItem | N:1 (ID 참조) | Cart, ProductOption | 단방향 (V9) |
-| Order | @ManyToOne | Member | 단방향 |
-| OrderItem | N:1 (ID 참조) | Order, ProductOption | 단방향 (V9) |
-| OrderHistory | @ManyToOne | Order | 단방향 |
-| Inventory | 1:1 (ID 참조) | ProductOption | 단방향 (V9) |
-| InventoryLog | N:1 (ID 참조) | Inventory (+ order_id / reservation_id 값만) | 단방향 (V9) |
-| Payment | @OneToOne | Order | 단방향 |
-| Delivery | @OneToOne | Order | 단방향 |
+### B — 객체 참조 (5개)
+
+| 자식 → 부모 | 매핑 | 이유 |
+|-------------|------|------|
+| OrderItem → Order | `@ManyToOne(LAZY)` | 주문과 같이 생성, 주문 없이 의미 없음, 주문 상세에서 항상 같이 조회 (1차/2차 공통) |
+| CartItem → Cart | `@ManyToOne(LAZY)` | 장바구니의 일부 (1차) |
+| ReservationItem → Reservation | `@ManyToOne(LAZY)` | 예약과 같이 생성되는 예약의 일부 (2차) |
+| MemberProfile → Member | `@OneToOne(LAZY)` | 회원가입 때 같이 생성 (FK가 member_profile 쪽 → LAZY 정상 동작) |
+| ProductOption → Product | `@ManyToOne(LAZY)` | 상품과 같이 등록, 옵션 표시 시 상품명이 항상 필요 |
+
+### A — ID 참조 (나머지 전부)
+
+| 관계 | 해당 기준 |
+|------|----------|
+| Order → Member, Reservation → Member, Cart → Member, Wishlist → Member | 각자 따로 살아감 |
+| Order → Reservation (2차 FIELD) | 1차 ↔ 2차 다른 영역 |
+| Payment → Order, Delivery → Order | 다른 업무 영역 (상태가 따로 바뀜) |
+| Inventory → ProductOption | 락이 걸리는 대상 |
+| StylistSchedule → Stylist, Reservation → StylistSchedule / Stylist | 락이 걸리는 대상 (일정 중복 예약 방지) / 각자 따로 살아감 |
+| Product → Category, Category → 상위 Category | 각자 따로 살아감 (기준 정보) |
+| Stylist → Admin (담당 매니저) | 각자 따로 살아감 |
+| CartItem / OrderItem / ReservationItem → ProductOption | 상품 카탈로그는 다른 영역 |
+| InventoryLog, OrderHistory, ProductHistory, Wishlist, Outbound/InboundApiLog | 이력/로그 |
+
+> 부모 쪽 컬렉션(예: `Order.items`)은 없음 — 주문 상품은 `OrderItem`을 order로 조회(fetch join)
+> 컬렉션 + cascade(애그리거트 루트 저장)가 필요하면 OrderService 구현 시 결정
 
 ---
 
@@ -861,9 +1218,11 @@ public class InboundApiLog extends BaseLogEntity {
 
 | 항목 | 내용 |
 |------|------|
-| `order` 테이블명 | SQL 예약어 → `@Table(name = "orders")` 필수 |
-| `@Version` | Inventory 전용 — 임의 수정 절대 금지 |
-| 전화번호 암호화 | Service에서 AES256 암호화 후 저장, 조회 시 복호화 + 마스킹 |
-| ProductHistory | append-only 이력 로그 — INSERT만 허용, 현재 값은 Product에서 조회 |
-| ALL LAZY | @OneToOne도 LAZY 적용 — 프록시 객체 주의 |
-| Enum 저장 | `@Enumerated(EnumType.STRING)` — ORDINAL 절대 사용 금지 |
+| `order` 테이블명 | SQL 예약어 → `@Table(name = "orders")` |
+| `@Version` | Inventory / Order / StylistSchedule — DB 직접 수정 시 `version = version + 1` 필수 |
+| 공통 Audit 칸 | JPA Auditing 자동 기록 — Service에서 세팅 금지 |
+| 전화번호 | `phone`은 AES256 암호화(복호화 가능, 화면 표시용), `phone_hash`는 SHA-256(중복체크/검색) |
+| 이력 테이블 | INSERT만 허용 (ProductHistory, OrderItem, OrderHistory, InventoryLog, Api 로그, Wishlist) |
+| ALL LAZY | 객체 참조 5개 모두 LAZY — 트랜잭션 밖 접근 시 LazyInitializationException 주의 |
+| Enum 저장 | `@Enumerated(EnumType.STRING)` — ORDINAL 사용 금지 |
+| 금액 타입 | 현재 혼재 (Product.price·Order.totalAmount `BigDecimal` / 나머지 `Long`, DB는 BIGINT) — 통일 결정 예정 |

@@ -11,8 +11,8 @@ import java.math.BigDecimal;
 
 /**
  * 결제 (Mock 기반)
- * SHIPPED 이전 → 취소(CANCELLED)
- * SHIPPED 이후 → 환불(REFUNDED)
+ * 배송 시작(IN_DELIVERY) 전 → 취소(CANCELLED)
+ * 배송 시작(IN_DELIVERY) 후 → 환불(REFUNDED)
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
