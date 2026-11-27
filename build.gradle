@@ -36,5 +36,12 @@ subprojects {
         compileOnly 'org.projectlombok:lombok'
         annotationProcessor 'org.projectlombok:lombok'
         testImplementation 'org.springframework.boot:spring-boot-starter-test'
+        testCompileOnly 'org.projectlombok:lombok'
+        testAnnotationProcessor 'org.projectlombok:lombok'
+    }
+
+    // JUnit 5(Jupiter) 테스트 실행 — 없으면 Gradle이 테스트를 못 찾고 0개 실행 후 "성공" 처리
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
     }
 }
