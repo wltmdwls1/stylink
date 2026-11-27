@@ -15,7 +15,7 @@
 | 알림 | 실제 FCM/SMS 발송 | Mock 로그 처리 | 알림 인프라 없이 흐름만 구현 |
 | 물류센터 | 다중 센터 관리 | 단일 센터(서울) 가정 | TRANSFER 흐름 단순화 |
 | 출장 지역 | 센터별 서비스 권역 | 서울만 (우편번호 01~08) | 센터 1곳에서 이동 가능한 범위로 제한. 1차 온라인은 택배라 전국 |
-| ORM | MyBatis 혼용 많음 | 순수 JPA | JPA 설계/활용 능숙도 어필 |
+| ORM | JPA + QueryDSL, 복잡 통계는 MyBatis 혼용 | 순수 JPA로 시작 → 필요 시 QueryDSL → MyBatis | JPA 숙련 + 필요에 따른 단계적 도입 |
 
 ---
 
@@ -370,11 +370,20 @@ MSA 전환 시에는 Auth 서비스 / Customer 서비스 / Profile 서비스로 
 
 ---
 
-### 순수 JPA 선택
+### 조회 기술 — 순수 JPA로 시작, 필요할 때 단계적으로 추가
 
-MyBatis 실무 경험은 있으나, 포트폴리오에서 JPA 설계/활용 능숙도를 증명하기 위해 순수 JPA로 구성.
-복잡한 조회는 JPQL fetch join으로 N+1 명시적 제어.
-실무에서 MyBatis와 혼용하는 경우가 많지만, 포트폴리오에서 혼용하면 JPA를 제대로 못 쓴다는 인상을 줄 수 있다.
+**결정:** 순수 JPA(Spring Data JPA + @Query JPQL)로 시작한다.
+- 1차 핵심 흐름(주문·재고·결제)은 쓰기 중심이라 JPA만으로 충분
+- 복잡한 조회는 JPQL fetch join으로 N+1(쿼리 N+1번 발생 문제)을 직접 제어
+
+**확장 순서 (실제 필요가 생길 때만):**
+1. 동적 조건 검색(BO 주문/예약 필터, 기간 검색) → QueryDSL
+   - 도입 시점에 원본(`com.querydsl` 5.x, 유지보수 느림)과 OpenFeign 포크(`io.github.openfeign.querydsl`) 중 그때 상황 보고 선택
+2. QueryDSL로도 표현하기 어려운 통계/리포트 → MyBatis (조회 전용)
+   - MyBatis는 영속성 컨텍스트를 거치지 않으므로 쓰기는 JPA, 조회만 MyBatis로 역할 분리
+
+**이유:** MyBatis는 실무 경험이 있지만 JPA는 단련이 필요해서, 먼저 JPA로 끝까지 해 보고
+불편이 실제로 생긴 지점에서만 도구를 추가한다 (미리 도입하지 않음).
 
 ---
 
