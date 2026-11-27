@@ -3,6 +3,232 @@
 > 상세 필드 및 테이블 구조를 정의합니다.
 > 모든 상태값(status)은 Enum + 한글 설명 방식으로 관리합니다.
 > 공통 필드: 작성자 / 작성일자 / 수정자 / 수정일자 (JPA Auditing 자동 기록, 아래 공통 Audit 필드 참고)
+> 기준: Flyway V11 (실제 DB 스키마와 일치)
+
+---
+
+## ERD 다이어그램 (Mermaid)
+
+> 그림은 PK / FK / 핵심 칸만 표시 — 전체 칸은 아래 테이블별 표 참고
+> 공통 Audit 칸(created_by/at, updated_by/at)은 생략
+> 테이블이 바뀌면 **이 그림과 아래 표를 같이 수정** (V 파일 추가할 때 함께)
+> IntelliJ에서 그림이 안 보이면: Settings → Languages & Frameworks → Markdown → Mermaid 켜기
+
+### 1차 (온라인)
+
+```mermaid
+erDiagram
+    member ||--o| member_profile : "프로필"
+    member ||--o{ wishlist : "찜"
+    member ||--o| cart : "장바구니"
+    member ||--o{ orders : "주문"
+
+    category ||--o{ category : "상위-하위"
+    category ||--o{ product : "분류"
+    product ||--o{ product_history : "변경 이력"
+    product ||--o{ wishlist : "찜 대상"
+    product ||--o{ product_option : "SKU"
+
+    product_option ||--|| inventory : "재고 1행"
+    inventory ||--o{ inventory_log : "수량 이동 이력"
+
+    cart ||--o{ cart_item : "담은 상품"
+    product_option ||--o{ cart_item : "SKU"
+
+    orders ||--o{ order_item : "주문 상품"
+    product_option ||--o{ order_item : "SKU"
+    orders ||--o{ order_history : "상태 이력"
+    orders ||--o| payment : "결제"
+    orders ||--o| delivery : "배송"
+
+    member {
+        bigint id PK
+        varchar email UK
+        varchar phone_hash UK "중복체크용 해시"
+        varchar grade "NORMAL / VIP"
+        bigint total_purchase_amount
+        tinyint free_travel_used "2차 VIP 무료 출장"
+    }
+    member_profile {
+        bigint id PK
+        bigint member_id FK,UK
+    }
+    category {
+        bigint id PK
+        bigint parent_id FK "null = 대분류"
+        varchar name
+    }
+    product {
+        bigint id PK
+        bigint category_id FK
+        varchar name
+        bigint price
+    }
+    product_history {
+        bigint id PK
+        bigint product_id FK
+        bigint price "변경 전 값"
+    }
+    product_option {
+        bigint id PK
+        bigint product_id FK
+        varchar color
+        varchar size
+    }
+    inventory {
+        bigint id PK
+        bigint option_id FK,UK
+        int available_qty "판매가능"
+        int reserved_qty "예약됨"
+        int in_transit_qty "이동중 (2차)"
+        int unsellable_qty "판매불가"
+        bigint version
+    }
+    inventory_log {
+        bigint id PK
+        bigint inventory_id FK
+        varchar previous_status
+        varchar new_status
+        int quantity
+        varchar reason
+        bigint order_id "FK 없음"
+        bigint reservation_id "FK 없음 (2차)"
+    }
+    wishlist {
+        bigint id PK
+        bigint member_id FK
+        bigint product_id FK
+    }
+    cart {
+        bigint id PK
+        bigint member_id FK,UK
+    }
+    cart_item {
+        bigint id PK
+        bigint cart_id FK
+        bigint option_id FK
+        int quantity
+    }
+    orders {
+        bigint id PK
+        varchar order_number UK
+        bigint member_id FK
+        varchar order_type "ONLINE / FIELD"
+        bigint reservation_id FK "FIELD만 (2차)"
+        varchar status
+        bigint total_amount
+        bigint version
+    }
+    order_item {
+        bigint id PK
+        bigint order_id FK
+        bigint option_id FK
+        varchar name "스냅샷"
+        varchar option_name "스냅샷"
+        bigint price "스냅샷"
+        int quantity
+    }
+    order_history {
+        bigint id PK
+        bigint order_id FK
+        varchar status
+    }
+    payment {
+        bigint id PK
+        bigint order_id FK,UK
+        varchar status
+        bigint amount
+        varchar fail_code
+    }
+    delivery {
+        bigint id PK
+        bigint order_id FK,UK
+        varchar status
+        varchar tracking_number
+        datetime delivered_at "구매확정 기준"
+    }
+```
+
+> `admin`, `outbound_api_log` / `inbound_api_log`는 FK 관계가 없어 그림에서 생략 (api_log의 order_id는 값만 저장)
+
+### 2차 (O2O 출장)
+
+```mermaid
+erDiagram
+    admin ||--o{ stylist : "담당 매니저"
+    stylist ||--o{ stylist_schedule : "가능 일정"
+    stylist ||--o{ reservation : "담당"
+    stylist_schedule ||--o| reservation : "예약된 일정"
+    member ||--o{ reservation : "예약"
+
+    reservation ||--o{ reservation_item : "가져갈 옷"
+    product_option ||--o{ reservation_item : "SKU"
+    product_option ||--|| inventory : "재고 1행"
+
+    reservation ||--o| orders : "현장 주문 (FIELD)"
+
+    admin {
+        bigint id PK
+        varchar email UK
+        varchar role "SUPER_ADMIN / MANAGER"
+    }
+    stylist {
+        bigint id PK
+        bigint manager_id FK "admin (MANAGER)"
+        varchar email UK
+        varchar phone_hash UK
+    }
+    stylist_schedule {
+        bigint id PK
+        bigint stylist_id FK
+        datetime available_at
+        tinyint is_booked
+        bigint version
+    }
+    member {
+        bigint id PK
+        varchar grade "옷 일반 5 / VIP 10벌"
+        tinyint free_travel_used
+    }
+    reservation {
+        bigint id PK
+        bigint member_id FK
+        bigint stylist_id FK
+        bigint stylist_schedule_id FK
+        varchar status
+        datetime scheduled_at
+        varchar zip_code "서울 01~08"
+        varchar request_memo "고객 요청"
+        bigint travel_fee "예약 시점 출장비"
+        datetime completed_at "반납 지연 기준"
+    }
+    reservation_item {
+        bigint id PK
+        bigint reservation_id FK
+        bigint option_id FK
+        int quantity "SKU당 1벌"
+        int sold_qty "현장 구매"
+        int returned_qty "반납 확인"
+    }
+    product_option {
+        bigint id PK
+        bigint product_id FK
+        varchar color
+        varchar size
+    }
+    inventory {
+        bigint id PK
+        bigint option_id FK,UK
+        int reserved_qty
+        int in_transit_qty
+    }
+    orders {
+        bigint id PK
+        bigint reservation_id FK
+        varchar order_type "FIELD"
+        bigint total_amount "옷값 + 출장비"
+    }
+```
 
 ---
 
@@ -394,11 +620,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 
 ---
 
-## TODO
-
-- [ ] diagrams.net ERD XML 생성 (위 테이블 구조 기반)
-
-## 2차 오픈 테이블 (설계 확정, ERD 상세 미작성)
+## 2차 오픈 테이블
 
 ### stylist (스타일리스트)
 
