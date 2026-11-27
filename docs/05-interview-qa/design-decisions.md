@@ -13,7 +13,6 @@
 | 배송 연동 | 실제 배송사 API | Mock 시뮬레이션 | 배송 상태 전이 흐름 집중 |
 | 본인인증 | 실제 PASS/KCB API | Mock | 핵심 비즈니스 로직에 집중 |
 | 알림 | 실제 FCM/SMS 발송 | Mock 로그 처리 | 알림 인프라 없이 흐름만 구현 |
-| SKU | ProductVariant 테이블 필요 | 단일 상품 가정 | 아래 상세 참고 |
 | 물류센터 | 다중 센터 관리 | 단일 센터(서울) 가정 | TRANSFER 흐름 단순화 |
 | 출장 지역 | 센터별 서비스 권역 | 서울만 (우편번호 01~08) | 센터 1곳에서 이동 가능한 범위로 제한. 1차 온라인은 택배라 전국 |
 | ORM | MyBatis 혼용 많음 | 순수 JPA | JPA 설계/활용 능숙도 어필 |
@@ -24,10 +23,13 @@
 
 | 항목 | 근거 |
 |------|------|
-| 재고 낙관적 락 (@Version) | 동시 주문 시 중복 RESERVED 방지 — 실무 핵심 패턴 |
+| SKU 단위 재고 (상품+컬러+사이즈) | product_option 1행 = SKU 1개, 재고는 SKU당 1행 + 상태별 수량 칸 (아래 상세 참고) |
+| 재고 동시성 제어 | 동시 주문 시 초과 판매 방지 — @Version 또는 조건부 UPDATE(`WHERE available_qty >= n`), 구현 시 결정 |
 | AES256 + BCrypt 암호화 | 개인정보보호법 기준 — 전화번호(양방향)/비밀번호(단방향) 구분 |
-| SCD Type 2 (ProductHistory) | 상품 정보 변경 이력 관리 — 실무 데이터 이력 패턴 |
-| 상태 기반 재고 관리 | AVAILABLE/RESERVED/IN_TRANSIT/SOLD — 단순 수량보다 명확한 흐름 |
+| 상품 변경 이력 (ProductHistory) | 변경 전 값을 쌓는 append-only 이력 — 가격 분쟁 시 운영 기준 확인 |
+| 상태별 재고 수량 | AVAILABLE/RESERVED/IN_TRANSIT/UNSELLABLE 수량 칸 + SOLD는 로그로 추적 — 상태 흐름과 수량을 같이 관리 |
+| 금액 BigDecimal + DECIMAL(15,2) | 원 미만 계산·반올림 오차 방지, 비교는 compareTo |
+| 작성자/작성일자/수정자/수정일자 | 모든 테이블 공통 (이력 테이블은 작성자/작성일자만) — JPA Auditing 자동 기록 |
 | Audit 필드 분리 | BaseEntity/BaseLogEntity — append-only 의도 명확화 |
 | API 로그 분리 | OutboundApiLog/InboundApiLog — 관심사 분리 |
 | Enum + 한글 설명 | 타입 안정성 + 의미 명확화 |
@@ -40,23 +42,35 @@
 
 ---
 
-### SKU(사이즈/컬러) 미포함
+### 재고 단위 — SKU 1행 + 상태별 수량 칸 (V9, A-9)
 
-**실무에서는:**
-온라인 쇼핑몰은 ProductVariant(SKU) 테이블로 사이즈/컬러 조합별 재고를 관리하는 게 필수.
+**구조:**
+- SKU = 상품 + 컬러 + 사이즈 → `product_option` 1행
+- 재고는 SKU당 1행: `available_qty` / `reserved_qty` / `in_transit_qty`(2차) / `unsellable_qty`
+- SOLD(판매완료)는 수량 칸 없음 — 나간 재고는 inventory_log와 order_item으로 추적
+- 각 수량은 CHECK 제약으로 0 이상 보장
 
-**이 프로젝트에서는:**
-단일 상품 단위로 가정. 사이즈/컬러 없음.
+**처음 설계 → 바꾼 이유:**
+- 처음엔 "SKU 없이 단일 상품, 옷 1벌 = 재고 1행 + 상태 칸"이었다.
+- 옷 쇼핑몰은 인기 상품 하나에 컬러 × 사이즈별로 수천~수만 장 → 1벌 1행이면 행이 폭증하고,
+  "M 사이즈 몇 장 남았나?"도 매번 COUNT 집계가 필요하다.
+- 같은 SKU 옷은 서로 구별할 필요가 없으므로(바코드 개별 추적 불필요) 수량으로 충분하다.
 
-**근거:**
-이 서비스의 핵심은 2차 O2O 출장 스타일링이다.
-스타일리스트가 고객의 스펙 정보(키/몸무게/사이즈)를 시스템에서 확인한 뒤,
-전문성을 바탕으로 상품을 직접 선별해서 출장을 나가는 개념이다.
-사이즈/컬러를 시스템이 관리하는 것보다 스타일리스트의 판단에 맡기는 방식이 이 서비스에 더 적합하다.
-또한 재고 동시성 제어와 O2O 흐름이 핵심 어필 포인트이므로, SKU 구조 추가로 복잡도가 올라가는 것을 방지했다.
+**상태 변경 = 수량 이동:**
+- 주문 예약: available_qty -n, reserved_qty +n (1차/2차 공통)
+- 출장 시작: reserved_qty -n, in_transit_qty +n (2차)
+- 판매: reserved_qty 또는 in_transit_qty -n (SOLD는 칸 없이 빠져나감)
+- 반품/반납 검수: 정상 → available_qty +n / 불량 → unsellable_qty +n
+- 매번 inventory_log에 (이전 상태, 새 상태, 수량, 사유, order_id/reservation_id) 기록
 
-**확장 시:**
-ProductVariant 테이블 추가로 SKU 단위 재고 관리 가능.
+**2차 출장과의 관계:**
+- 어떤 옷을 몇 벌 가져갔는지는 reservation_item(option_id, quantity, sold_qty, returned_qty)으로 관리
+- 미반납 수량 = quantity - sold_qty - returned_qty
+- 같은 SKU는 1벌만 (BusinessPolicy.FIELD_MAX_PER_SKU) — 같은 옷 추가 구매는 온라인 주문 안내
+
+**면접 포인트:**
+- "옷 한 벌씩 추적 안 해도 되나?" → 같은 SKU는 구별할 필요가 없고, 원인 추적은 로그(수량 + 주문/예약 ID)로 충분
+- 확장 포인트: 개별 추적이 필요하면(고가 상품, RFID) 그때 개별 재고 테이블 추가
 
 ---
 
@@ -74,17 +88,17 @@ DB 컬럼을 nullable로 두고 비즈니스 규칙은 Service 레이어에서 �
 
 ---
 
-### 재고 상태 기반 관리 (AVAILABLE/RESERVED/IN_TRANSIT/SOLD)
+### 재고 상태 기반 관리 (AVAILABLE/RESERVED/IN_TRANSIT/SOLD/UNSELLABLE)
 
 **실무에서는:**
-수량 감소 방식도 많이 사용.
+수량 칸 하나만 줄이는 방식도 많이 사용.
 
 **이 프로젝트에서는:**
-상태 기반 관리.
+상태 + 수량 — SKU당 1행에 상태별 수량 칸(available/reserved/in_transit/unsellable)을 두고, 상태가 바뀌면 칸 사이로 수량을 옮긴다 (위 "재고 단위" 참고).
 
 **근거:**
-단순 수량 감소는 동시 주문 시 초과 판매 위험이 있고 재고 상태 추적이 어렵다.
-RESERVED로 선점 → 배송 시작 시 SOLD 전환으로 흐름이 명확하다.
+수량 칸 하나만 줄이면 결제 대기 중인 재고, 출장 나간 재고, 불량 재고가 구분되지 않아 상태 추적이 어렵다.
+RESERVED로 선점 → 배송 시작 시 SOLD 전환으로 흐름이 명확하고, 검수 불량은 UNSELLABLE(판매불가)로 따로 모인다.
 
 **SOLD 시점을 배송 시작으로 정한 이유 (1차):**
 주문 취소 불가(IN_DELIVERY 이후), 결제 취소/환불 구분(IN_DELIVERY 기준)과 같은 시점이라 세 도메인의 경계가 하나로 맞는다.
@@ -198,7 +212,7 @@ RESERVED는 결제 대기뿐 아니라 1차 결제 완료 후 배송 전, 2차 �
 
 **① 현장 주문은 1차와 별도 메서드**
 - 문제: 1차 `createOrder()`는 `reserve()`(AVAILABLE만 허용)를 부르고, `sell()`은 RESERVED→SOLD. 현장 옷은 IN_TRANSIT이라 둘 다 실패한다.
-- 결정: 현장 주문 생성은 재고를 **새로 잡지 않는다** — 이미 이 예약에 묶여 차에 실린 옷이다. 대신 "이 예약의 `reservation_item`에 있고, IN_TRANSIT이고, 반납 전(`returned_at IS NULL`)이고, 아직 안 팔린 옷"인지 검증한다.
+- 결정: 현장 주문 생성은 재고를 **새로 잡지 않는다** — 이미 이 예약에 묶여 차에 실린 옷이다. 대신 "이 예약의 `reservation_item`에 있고, 아직 팔리지도 반납되지도 않은 수량(`quantity - sold_qty - returned_qty`) 안의 옷"인지 검증한다.
 - 결제 성공 시 IN_TRANSIT → SOLD. "옷이 고객 손에 넘어가는 순간 = SOLD"(1차는 배송 시작) 원칙과 같다.
 - 1차 메서드에 `if (현장이면)` 분기를 넣지 않은 이유: 상태 전이 규칙이 메서드마다 하나로 명확해야 재고 꼬임을 막을 수 있다.
 
@@ -241,14 +255,15 @@ RESERVED는 결제 대기뿐 아니라 1차 결제 완료 후 배송 전, 2차 �
 
 ### 예약 ↔ 재고 연결 — reservation_item
 
-재고는 1차/2차가 같이 쓰므로 상태 하나(`inventory.status`)로 통합 관리하고, 진행 단계는 1차 주문(`orders.status`) / 2차 예약(`reservation.status`)이 각자 관리한다.
+재고는 1차/2차가 같이 쓰므로 SKU당 1행의 상태별 수량 칸으로 통합 관리하고, 진행 단계는 1차 주문(`orders.status`) / 2차 예약(`reservation.status`)이 각자 관리한다.
 둘을 잇는 연결이 1차는 `order_item`, 2차는 `reservation_item`.
 연결이 없으면 "이 예약에 어떤 옷이 묶였는지" 알 수 없어 출발/취소/반납 확인 대상을 찾을 수 없다.
 - `inventory.reservation_id` 칸 방식은 현재 보유자만 알고 이력이 사라지며, 1차와 구조가 달라져 제외
 - `inventory_log`로 찾는 방식은 이력 테이블로 현재 상태를 찾는 것이라 느리고 실수하기 쉬워 제외
 
-`returned_at`(반납 확인 시각)을 둔 이유: 같은 옷이 반납 후 다른 예약으로 다시 나가면, 옛 예약(COMPLETED)과의 연결이 남아 있어
-"예약 COMPLETED + 재고 IN_TRANSIT" 조건에 잘못 걸린다. 행마다 반납 여부를 남겨 구분한다.
+`sold_qty` / `returned_qty`(V9)를 둔 이유: 재고가 SKU 수량이라 "어느 옷이 돌아왔나"를 재고 행으로 알 수 없다.
+예약 행마다 가져간 수량(quantity) 중 팔린 수량과 반납 확인된 수량을 남겨, 미반납 수량(`quantity - sold_qty - returned_qty`)으로 반납 확인·지연 알림 대상을 찾는다.
+(CHECK: sold_qty + returned_qty ≤ quantity)
 
 ### 반품/반납 검수 통일 — 1차 반품도 검수 후 재고 처리
 
@@ -258,7 +273,7 @@ RESERVED는 결제 대기뿐 아니라 1차 결제 완료 후 배송 전, 2차 �
 **결정 (1차):**
 - 택배 회수 도착(배송 RETURNED)은 "센터 도착"일 뿐 → 주문/재고/환불은 그대로
 - 센터 직원이 BO에서 검수 → 정상 SOLD→AVAILABLE / 불량 SOLD→UNSELLABLE + 주문 RETURNED + 환불
-- 검수 대기 상태를 새로 만들지 않음 — "배송 RETURNED + 주문 RETURN_REQUESTED"로 판단 (2차가 `returned_at IS NULL`로 판단하는 것과 같은 방식)
+- 검수 대기 상태를 새로 만들지 않음 — "배송 RETURNED + 주문 RETURN_REQUESTED"로 판단 (2차가 미반납 수량 > 0으로 판단하는 것과 같은 방식)
 - 환불은 검수 후 (먼저 환불하면 불량일 때 되돌릴 수 없음). 불량이어도 환불 — 고객 과실 판단/반품 거절은 핵심 흐름을 흐려 확장 포인트
 - 반품 지연 알림 없음 — 택배사가 회수하므로, 회사 직원이 옷을 들고 있는 2차와 다름
 
@@ -394,7 +409,7 @@ InventoryService, PaymentService, DeliveryService는 각자의 책임만 처리�
 **흐름:**
 ```
 OrderService
-  → InventoryService.hold()       // 재고 RESERVED
+  → InventoryService.reserve()    // 재고 AVAILABLE → RESERVED (SKU 수량)
   → PaymentService.pay()          // 결제
   → DeliveryService.prepare()     // 배송 준비
   → OrderHistory 기록
@@ -410,8 +425,9 @@ MSA 전환 시 오케스트레이터를 별도 서비스로 분리하거나 Saga
 ### 낙관적 락 선택 (@Version)
 
 비관적 락(SELECT FOR UPDATE)은 DB 레벨 잠금으로 성능 저하가 있다.
-재고 HOLD는 충돌이 드문 경우라 낙관적 락이 적합하다.
+주문/결제 vs 만료 배치, 일정 중복 예약은 충돌이 드문 경우라 낙관적 락이 적합하다.
 충돌 시 OptimisticLockException → 재시도 또는 실패 처리.
+재고(SKU 수량)는 인기 상품에 주문이 몰리면 충돌이 잦을 수 있어, `@Version`과 조건부 UPDATE(`WHERE available_qty >= n`) 중 InventoryService 구현 시 결정한다 (version 칸은 유지).
 @Version 컬럼은 애플리케이션 코드에서 직접 수정 금지 (JPA가 수정 시 자동 +1, WHERE version 비교도 자동).
 
 **DB에서 데이터를 직접 고쳐야 할 때:**

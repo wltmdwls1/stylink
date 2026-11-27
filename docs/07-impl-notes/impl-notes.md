@@ -147,7 +147,7 @@ logback-spring.xml
 **구현 대상:**
 - `Order`: pay() / prepare() / ship() / deliver() / cancel() / requestReturn() / returned()
 - `Reservation`: confirm() / start() / complete() / cancel()
-- `Inventory`: reserve() / transit() / sell() / restore()
+- `Inventory`: reserve(qty) / release(qty) / transit(qty) / sell(qty) / 반품·반납 검수(정상 → available, 불량 → unsellable) — SKU 수량 칸 이동, 수량 부족 시 예외 (이름·나누는 방식은 구현 시 결정)
 
 ---
 

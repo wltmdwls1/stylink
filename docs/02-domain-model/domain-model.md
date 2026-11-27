@@ -10,9 +10,12 @@
 | 도메인 | 한글명 | 오픈 단계 |
 |--------|--------|----------|
 | Member | 고객 | 1차/2차 공통 |
+| MemberProfile | 고객 스타일링 프로필 (키/몸무게/사이즈) | 1차/2차 공통 (2차 필수) |
 | Admin | 관리자 | 1차/2차 공통 |
+| Category | 카테고리 | 1차/2차 공통 |
 | Product | 상품 | 1차/2차 공통 |
 | ProductHistory | 상품 이력 | 1차/2차 공통 |
+| ProductOption | 상품 옵션 = SKU (상품+컬러+사이즈) | 1차/2차 공통 |
 | Wishlist | 찜 | 1차/2차 공통 |
 | Cart | 장바구니 | 1차 |
 | CartItem | 장바구니 상품 | 1차 |
@@ -66,37 +69,50 @@
 ---
 
 ### Product (상품)
-**책임:** 상품 식별자 및 변하지 않는 기본 정보 관리
-- 상품 ID, 카테고리 등 변하지 않는 정보만 보유
-- 가격, 상품명, 모델코드 등 변경 가능한 정보는 `ProductHistory`에서 관리
+**책임:** 상품의 현재 정보 관리
+- 상품명, 가격, 설명, 이미지, 카테고리 등 **현재 값**을 직접 보유
+- 값이 바뀌면 변경 전 값을 `ProductHistory`에 남긴 뒤 수정
 - 상품 등록/수정은 bo-api(Admin)만 가능
 - 상품 조회는 fo-api(Member) 가능
 
 **주요 관계:**
-- `ProductHistory` 보유 (1:N)
-- `Inventory` 와 연결
-- `Wishlist` 에 담김
-- `CartItem` 에 포함
-- `OrderItem` 에 포함
+- `Category` 에 속함 (N:1)
+- `ProductOption`(SKU) 보유 (1:N) — 재고·장바구니·주문은 옵션 기준
+- `ProductHistory` 로 변경 이력 관리 (1:N)
+- `Wishlist` 에 담김 (찜은 상품 기준 — 옵션 선택 전 관심 단계)
 
 ---
 
 ### ProductHistory (상품 이력)
-**책임:** 상품 정보 변경 이력 관리 (SCD Type 2 패턴)
-- 가격, 상품명, 모델코드, 이미지 등 변경 가능한 정보 버전 관리
-- 판매시작일 / 판매종료일 / 현재여부(Y/N)로 현재 상품 정보 식별
-- 현재여부 = Y인 레코드가 현재 유효한 상품 정보
-- 정보 변경 시 기존 레코드 종료일 업데이트 + 새 레코드 생성
+**책임:** 상품 정보 변경 이력 관리 (append-only)
+- 상품명, 가격, 설명, 이미지가 바뀔 때 **변경 전 값**을 1행 INSERT (수정/삭제 없음)
+- 현재 값은 `Product`에 있으므로 현재 여부/판매 종료일 칸 없음
+- 용도: 가격 분쟁 시 "언제 가격이 바뀌었는지" 운영 기준 확인 (고객 기준은 OrderItem 스냅샷)
 
 **이력 구조 예시:**
 ```
-ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여부
-1  | 린넨셔츠 | 39,000 | 2026-03-01  | 2026-04-01  | N
-2  | 린넨셔츠 | 42,000 | 2026-04-02  | 9999-12-31  | Y  ← 현재
+Product:        린넨셔츠 | 45,000   ← 현재 값
+
+ProductHistory (변경 전 값만 쌓임)
+ID | 상품명   | 가격   | 작성일자(=변경 시각)
+1  | 린넨셔츠 | 39,000 | 2026-04-02
+2  | 린넨셔츠 | 42,000 | 2026-05-10
 ```
 
 **주요 관계:**
 - `Product` 에 속함 (N:1)
+
+---
+
+### ProductOption (상품 옵션 = SKU) — V9
+**책임:** 판매·재고 단위(SKU) 관리
+- SKU = 상품 + 컬러 + 사이즈 (같은 조합은 UNIQUE)
+- 재고, 장바구니, 주문 상품, 2차 예약 상품은 전부 이 옵션 기준
+
+**주요 관계:**
+- `Product` 에 속함 (N:1)
+- `Inventory` 1:1 (SKU당 재고 1행)
+- `CartItem` / `OrderItem` / `ReservationItem` 에서 참조
 
 ---
 
@@ -131,11 +147,11 @@ ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여�
 
 ### CartItem (장바구니 상품)
 **책임:** 장바구니 내 개별 상품 관리
-- 담은 상품, 수량, 옵션 정보 관리
+- 담은 옵션(SKU)과 수량 관리 (같은 장바구니에 같은 SKU는 1행 — 다시 담으면 수량 증가)
 
 **주요 관계:**
 - `Cart` 에 속함 (N:1)
-- `Product` 참조
+- `ProductOption` 참조
 
 ---
 
@@ -161,14 +177,14 @@ ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여�
 
 ### OrderItem (주문 상품)
 **책임:** 주문 내 개별 상품 관리
-- 주문 시점의 상품명, 가격, 수량 스냅샷 저장
-- `ProductHistory`의 현재 유효 레코드 기준으로 스냅샷 생성
+- 주문한 옵션(SKU) + 수량, 주문 시점의 상품명·옵션명·단가 스냅샷 저장 (append-only)
+- 스냅샷은 주문 시점의 `Product` / `ProductOption` 현재 값으로 생성
 - 상품 정보가 나중에 변경되어도 주문 당시 정보 유지
 
 **주요 관계:**
 - `Order` 에 속함 (N:1)
-- `Product` 참조
-- `Inventory` RESERVED/SOLD 처리 연동
+- `ProductOption` 참조
+- `Inventory` RESERVED/SOLD 처리 연동 (SKU 수량 단위)
 
 ---
 
@@ -184,13 +200,15 @@ ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여�
 ---
 
 ### Inventory (재고) ⭐ 핵심
-**책임:** 상품별 재고 수량 및 상태 관리
-- 단순 수량이 아닌 **상태 기반** 재고 관리 (AVAILABLE / RESERVED / IN_TRANSIT / SOLD)
-- 동시 주문/예약 발생 시 RESERVED 중복 방지 (동시성 제어)
+**책임:** SKU별 상태별 재고 수량 관리 (V9, A-9)
+- SKU당 1행 + **상태별 수량 칸**: `availableQty`(판매가능) / `reservedQty`(예약됨) / `inTransitQty`(이동중, 2차) / `unsellableQty`(판매불가)
+- 상태 변경 = 칸 사이 수량 이동 (예: 주문 예약 → available -n, reserved +n)
+- SOLD(판매완료)는 칸 없음 — 재고에서 빠져나간 수량, InventoryLog·OrderItem으로 추적
+- 동시 주문/예약 시 초과 판매 방지 (동시성 제어 — @Version 또는 조건부 UPDATE, 구현 시 결정), 수량은 CHECK로 0 이상
 - 물류센터 단일 가정 (서울) — 1차 온라인은 전국 배송, 2차 출장은 서울만 (우편번호로 판단)
 
 **주요 관계:**
-- `Product` 와 연결
+- `ProductOption` 과 1:1
 - `InventoryLog` 로 변경 이력 관리
 - `OrderItem` RESERVED/SOLD 연동
 - `Reservation` RESERVED/IN_TRANSIT 연동 (2차)
@@ -199,8 +217,8 @@ ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여�
 
 ### InventoryLog (재고 변경 이력)
 **책임:** 재고 상태 변경 이력 관리
-- AVAILABLE → RESERVED → IN_TRANSIT → SOLD 등 모든 상태 변경 기록
-- 변경 사유, 관련 주문/예약 번호 포함
+- AVAILABLE → RESERVED → IN_TRANSIT → SOLD, 검수 → AVAILABLE / UNSELLABLE 등 모든 수량 이동 기록 (append-only)
+- 이전 상태, 새 상태, 수량, 사유(`결과_BY_원인` Enum), 관련 주문 ID(1차) / 예약 ID(2차) 포함
 - 재고 불일치 발생 시 추적 용도
 
 **주요 관계:**
@@ -271,7 +289,8 @@ ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여�
 - 확정 시점에 StylistSchedule 슬롯 BOOKED + 찜 목록 기반 재고 RESERVED 처리
 - IN_PROGRESS 이후 취소 불가
 - 관리자(MANAGER) 취소 시 → CONFIRMED → CANCELLED + 알림(Mock)
-- 들고 가는 옷: 찜 목록 중 등급별 최대 개수 선택 (일반 5벌 / VIP 10벌)
+- 들고 가는 옷: 찜 목록 중 등급별 최대 개수 선택 (일반 5벌 / VIP 10벌), 같은 SKU는 1벌만
+- 고객 요청 메모(`requestMemo`) — 예약 시 선택 입력
 - 출장비(`travelFee`) — 예약 시점 금액 저장 (기본 20,000원, VIP 1회 무료면 0), 현장 후불로 옷값과 합산 결제
 - 무료 예약 취소: 24시간 전 고객 취소 / 회사 사정 취소 → 무료 기회 복구, 24시간 이내 고객 취소 → 소진
 
@@ -296,13 +315,14 @@ ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여�
 
 ### ReservationItem (예약 상품)
 **책임:** 예약 ↔ 재고 연결 (1차 `OrderItem`과 같은 역할)
-- 예약 확정 시 찜 상품마다 AVAILABLE 재고 1벌을 RESERVED로 잡고 이 행 저장
-- 출발/취소/반납 확인/반납 지연 알림 시 처리할 재고를 이 테이블로 조회
-- `returned_at`(반납 확인 시각)으로 반납 여부 구분 — 같은 재고가 다른 예약으로 다시 나가도 옛 예약 행이 반납 대상으로 잡히지 않음
+- 예약 확정 시 고른 옵션(SKU)마다 재고를 RESERVED로 잡고 이 행 저장 (`quantity`, SKU당 1벌 정책)
+- 출발/취소/반납 확인/반납 지연 알림 시 처리할 옷을 이 테이블로 조회
+- `soldQty`(현장 판매) / `returnedQty`(반납 확인)로 진행 기록 → 미반납 수량 = quantity - soldQty - returnedQty
+  - 재고는 SKU 수량이라 "어느 옷이 돌아왔나"를 재고로 알 수 없으므로 예약 행에서 관리
 
 **주요 관계:**
 - `Reservation` 에 속함 (N:1)
-- `Inventory` 참조 (N:1)
+- `ProductOption` 참조 (N:1) — 재고는 이 옵션의 Inventory 수량으로 처리
 
 ---
 
@@ -331,9 +351,11 @@ ID | 상품명   | 가격   | 판매시작일   | 판매종료일   | 현재여�
 
 Member ──── Wishlist ──────────────── Product ──── ProductHistory
   │                                      │
-  ├──── Cart ──── CartItem            Inventory ──── InventoryLog
-  │
-  └──── Order ──── OrderItem
+  │                                ProductOption(SKU) ──── Inventory ──── InventoryLog
+  │                                      │
+  ├──── Cart ──── CartItem ──────────────┤
+  │                                      │
+  └──── Order ──── OrderItem ────────────┘
           │
           ├──── OrderHistory
           ├──── Payment
@@ -345,9 +367,9 @@ Member ──── Wishlist ──────────────── Pr
 Member ──── Reservation ──── Stylist ──── StylistSchedule
                 │
                 ├──── Wishlist (찜 목록 참조)
-                ├──── ReservationItem ──── Inventory (RESERVED / IN_TRANSIT)
+                ├──── ReservationItem ──── ProductOption(SKU) ──── Inventory (RESERVED / IN_TRANSIT 수량)
                 └──── Order (FIELD, 현장 판매) ──── Payment
-                         └── 결제 성공 시 Inventory IN_TRANSIT → SOLD
+                         └── 결제 성공 시 Inventory IN_TRANSIT → SOLD (in_transit_qty -n)
 ```
 
 ---
@@ -356,4 +378,5 @@ Member ──── Reservation ──── Stylist ──── StylistSchedul
 - 각 도메인은 자신의 상태만 직접 변경
 - 도메인 간 상태 변경은 Service 레이어에서 조율
 - 1차(온라인)와 2차(출장) 도메인은 명확히 분리하되, Inventory는 공통으로 사용
-- `ProductHistory`의 현재여부(Y) 레코드가 항상 유일하게 유지되어야 함
+- 상품 현재 값은 `Product` 한 곳에만 — `ProductHistory`는 변경 전 값만 쌓음 (수정/삭제 없음)
+- 재고 상태 변경 시 `InventoryLog`를 반드시 함께 저장
