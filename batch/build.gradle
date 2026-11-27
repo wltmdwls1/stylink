@@ -4,5 +4,6 @@ dependencies {
     implementation project(':common')
     implementation project(':domain')
     implementation project(':external-mock')
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'   // AuditorAware(작성자/수정자 자동 기록)
     implementation 'org.springframework.boot:spring-boot-starter'
 }

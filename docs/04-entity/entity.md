@@ -27,30 +27,26 @@
 @EntityListeners(AuditingEntityListener.class)
 public abstract class BaseEntity {
 
+    @CreatedBy
+    @Column(nullable = false, updatable = false, length = 50)
+    private String createdBy;        // 작성자 — MEMBER:id / ADMIN:id / STYLIST:id / SYSTEM
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private LocalDateTime createdAt; // 작성일자
+
+    @LastModifiedBy
+    @Column(nullable = false, length = 50)
+    private String updatedBy;        // 수정자
 
     @LastModifiedDate
     @Column(nullable = false)
-    private LocalDateTime updatedAt;
-
-    @Column
-    private Long createdBy;          // member.id 또는 admin.id
-
-    @Column(length = 20)
-    private String createdByType;    // MEMBER / ADMIN / SYSTEM
-
-    @Column
-    private Long updatedBy;
-
-    @Column(length = 20)
-    private String updatedByType;
+    private LocalDateTime updatedAt; // 수정일자
 }
 ```
 
-> `createdAt`, `updatedAt` → JPA Auditing 자동 처리
-> `createdBy`, `createdByType`, `updatedBy`, `updatedByType` → Service 레이어에서 직접 세팅
+> 4칸 모두 JPA Auditing 자동 처리 — Service에서 직접 세팅하지 않음 (V10)
+> 작성자/수정자 값은 문자열 하나에 유형까지 포함 (member/admin/stylist ID가 겹치므로) — 별도 `_type` 칸 없음
 
 ---
 
@@ -62,19 +58,18 @@ public abstract class BaseEntity {
 @EntityListeners(AuditingEntityListener.class)
 public abstract class BaseLogEntity {
 
+    @CreatedBy
+    @Column(nullable = false, updatable = false, length = 50)
+    private String createdBy;        // 작성자
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
-
-    @Column
-    private Long createdBy;
-
-    @Column(length = 20)
-    private String createdByType;
+    private LocalDateTime createdAt; // 작성일자
 }
 ```
 
-**적용 테이블:** `OrderHistory`, `InventoryLog`, `OutboundApiLog`, `InboundApiLog`
+**적용 테이블:** `ProductHistory`, `OrderItem`, `OrderHistory`, `InventoryLog`, `OutboundApiLog`, `InboundApiLog`, `Wishlist`
+> INSERT 전용 — 수정이 없으므로 수정자/수정일자 없음
 
 ---
 
@@ -82,11 +77,20 @@ public abstract class BaseLogEntity {
 
 ```java
 @Configuration
-@EnableJpaAuditing
+@EnableJpaAuditing(auditorAwareRef = "auditorProvider")
 public class JpaAuditingConfig {
-    // createdBy/updatedBy는 Service에서 직접 세팅하므로 AuditorAware 불필요
 }
 ```
+
+**작성자/수정자 결정 — 앱 모듈마다 `auditorProvider` 빈(`AuditorConfig`) 제공**
+| 모듈 | 값 | 근거 |
+|------|----|------|
+| fo-api | `MEMBER:{id}` | JwtAuthenticationFilter가 SecurityContext에 넣은 ID |
+| bo-api | `ADMIN:{id}` / `STYLIST:{id}` | ROLE_STYLIST면 STYLIST (Stylist 로그인 구현 시 계정 유형 claim으로 교체 — A-2) |
+| batch | `SYSTEM` | 배치 처리 |
+| 공통 | `SYSTEM` | 로그인 정보 없음 (회원가입 등) |
+
+> domain은 Spring Security에 의존하지 않음 → "지금 누구인가"는 Security가 있는 앱 모듈이 결정
 
 ---
 
@@ -203,15 +207,6 @@ public enum ApiSource {
     STYLIST("스타일리스트"),
     NOTIFICATION("알림"),
     AUTH("인증");
-}
-```
-
-### AuditType (createdByType / updatedByType용)
-```java
-public enum AuditType {
-    MEMBER("고객"),
-    ADMIN("관리자"),
-    SYSTEM("시스템");
 }
 ```
 
@@ -423,7 +418,7 @@ public class ProductHistory extends BaseLogEntity {
 **append-only 이력 로그:**
 - 상품 정보(name, price 등) 변경 시 변경 전 값을 INSERT
 - 현재 값은 Product에 있으므로 isCurrent 불필요
-- `BaseLogEntity` 적용 — created_at, created_by, created_by_type만 존재
+- `BaseLogEntity` 적용 — 작성자(created_by), 작성일자(created_at)만 존재
 - 용도: 관리자 분쟁 해결 — "언제 가격이 얼마였는가" 운영 기준 데이터
 
 ---

@@ -2,25 +2,42 @@
 
 > 상세 필드 및 테이블 구조를 정의합니다.
 > 모든 상태값(status)은 Enum + 한글 설명 방식으로 관리합니다.
-> 공통 필드: 모든 테이블에 `created_at`, `updated_at` 포함 (JPA Auditing 적용)
+> 공통 필드: 작성자 / 작성일자 / 수정자 / 수정일자 (JPA Auditing 자동 기록, 아래 공통 Audit 필드 참고)
 
 ---
 
-## 공통 Audit 필드
+## 공통 Audit 필드 (V10)
 
-### Audit 컬럼 (전체 테이블 공통)
+### 일반 테이블 — 4칸 (BaseEntity)
 
-| 컬럼명 | 타입 | 설명 |
-|--------|------|------|
-| created_at | DATETIME | 생성 일시 |
-| updated_at | DATETIME | 수정 일시 |
-| created_by | BIGINT | 생성자 ID (member.id 또는 admin.id) |
-| created_by_type | VARCHAR(20) | 생성자 유형 (MEMBER / ADMIN / SYSTEM) |
-| updated_by | BIGINT | 수정자 ID |
-| updated_by_type | VARCHAR(20) | 수정자 유형 (MEMBER / ADMIN / SYSTEM) |
+| 컬럼명 | 타입 | 제약조건 | 설명 |
+|--------|------|----------|------|
+| created_by | VARCHAR(50) | NOT NULL | 작성자 |
+| created_at | DATETIME | NOT NULL | 작성일자 |
+| updated_by | VARCHAR(50) | NOT NULL | 수정자 |
+| updated_at | DATETIME | NOT NULL | 수정일자 |
 
-> 이력성 테이블(append-only)은 `created_at`, `created_by`, `created_by_type` 3개만 적용
-> 해당 테이블: `order_history`, `inventory_log`, `product_history`, `outbound_api_log`, `inbound_api_log`
+### 이력 테이블 (append-only, INSERT 전용) — 2칸 (BaseLogEntity)
+
+| 컬럼명 | 타입 | 제약조건 | 설명 |
+|--------|------|----------|------|
+| created_by | VARCHAR(50) | NOT NULL | 작성자 |
+| created_at | DATETIME | NOT NULL | 작성일자 |
+
+> 해당 테이블: `product_history`, `order_item`, `order_history`, `inventory_log`, `outbound_api_log`, `inbound_api_log`, `wishlist`
+> 수정이 없으므로 수정자/수정일자 없음
+
+### 작성자/수정자 값 형식
+| 값 | 의미 |
+|----|------|
+| `MEMBER:5` | 고객 5번 (fo-api) |
+| `ADMIN:3` | 관리자 3번 (bo-api) |
+| `STYLIST:7` | 스타일리스트 7번 (bo-api) |
+| `SYSTEM` | 배치, 회원가입처럼 로그인 전 동작 |
+
+> 숫자 ID만 두면 member/admin/stylist ID가 겹쳐 어느 테이블인지 모름 → 유형을 문자열에 포함 (별도 `_type` 칸 없음)
+> 값은 JPA Auditing(`@CreatedBy`/`@LastModifiedBy` + 앱 모듈별 `AuditorAware`)이 자동으로 채움 — Service에서 직접 세팅하지 않음
+> 아래 테이블별 표에는 `created_by`/`updated_by`를 생략 (위 공통 규칙대로 모든 테이블에 있음)
 
 ---
 
@@ -63,10 +80,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | parent_id | BIGINT | FK → category.id, nullable | 상위 카테고리 ID (null = 대분류) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 > 2단계 고정 (대분류: parent_id = null / 중분류: parent_id = 대분류 ID)
 > depth 컬럼 없음 — parent_id IS NULL 여부로 대/중분류 구분
@@ -89,10 +102,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | free_travel_used | TINYINT(1) | NOT NULL, DEFAULT 0 | VIP 출장비 1회 무료 사용 여부 (V8) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER / SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 > 스타일링 스펙 정보(height/weight 등)는 member_profile 테이블로 분리
 
@@ -110,10 +119,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | bottom_size | VARCHAR(10) | nullable | 하의 사이즈 |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER / SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 > 2차 O2O 출장 스타일링에서만 사용하는 스타일링 스펙 정보
 > 회원가입 시 선택 입력 (nullable) — 2차 예약 신청 시 ReservationService에서 필수 여부 체크
@@ -132,10 +137,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | role | VARCHAR(20) | NOT NULL | 권한 (SUPER_ADMIN / MANAGER) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (ADMIN / SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 ---
 
@@ -151,10 +152,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | image_url | VARCHAR(500) | | 대표 이미지 (현재, S3 URL) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (ADMIN) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 > 현재 상품 정보(name, price 등)를 직접 보유
 > 변경 시 변경 전 값을 product_history에 INSERT 후 product UPDATE
@@ -172,8 +169,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | description | TEXT | | 변경 전 상품 설명 |
 | image_url | VARCHAR(500) | | 변경 전 대표 이미지 |
 | created_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (ADMIN) |
 
 > 상품 정보 변경 시 변경 전 값을 INSERT (append-only)
 > 현재 상품 정보는 product 테이블에서 직접 조회
@@ -210,10 +205,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | memo | VARCHAR(255) | nullable | 스타일리스트에게 남기는 메모 (2차 예약 시 활성화) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 **유니크 제약:** `(member_id, product_id)` — 동일 상품 중복 찜 방지
 
@@ -229,10 +220,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | member_id | BIGINT | FK → member.id, UNIQUE, NOT NULL | 고객 ID (1:1) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER / SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 ---
 
@@ -265,10 +252,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | version | BIGINT | NOT NULL, DEFAULT 0 | 낙관적 락 — 결제 vs 결제대기 만료 배치 동시 처리 방지 (V4 추가) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 **주문 상태값:**
 `PENDING` / `PAID` / `IN_PREPARATION` / `IN_DELIVERY` / `DELIVERED` / `PURCHASE_CONFIRMED`(구매확정, 1차 — V8) / `FAILED` / `CANCELLED` / `RETURN_REQUESTED` / `RETURNED`
@@ -304,8 +287,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | status | VARCHAR(30) | NOT NULL | 변경된 주문 상태 |
 | description | VARCHAR(255) | | 상태 변경 사유/설명 |
 | created_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 |
 
 ---
 
@@ -363,10 +344,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | fail_message | VARCHAR(255) | | 결제 실패 메시지 (1차, V5) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER / SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 **결제 상태값:** `PENDING` / `SUCCESS` / `FAILED` / `CANCEL_REQUESTED` / `CANCELLED` / `REFUND_REQUESTED` / `REFUNDED`
 
@@ -384,10 +361,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | address | VARCHAR(255) | NOT NULL | 배송지 주소 |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
 **배송 상태값:** `READY` / `SHIPPED` / `DELIVERED` / `RETURN_REQUESTED` / `RETURNED`
 
@@ -405,8 +378,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | success | TINYINT(1) | NOT NULL | 성공 여부 |
 | related_id | VARCHAR(50) | | 관련 주문번호 / 예약번호 |
 | called_at | DATETIME | NOT NULL | 호출 시각 |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (SYSTEM) |
 
 ---
 
@@ -422,8 +393,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | success | TINYINT(1) | NOT NULL | 처리 성공 여부 |
 | related_id | VARCHAR(50) | | 관련 주문번호 / 예약번호 |
 | received_at | DATETIME | NOT NULL | 수신 시각 |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (SYSTEM) |
 
 ---
 
