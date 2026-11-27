@@ -428,6 +428,35 @@ public class ProductHistory extends BaseLogEntity {
 
 ---
 
+### ProductOption (SKU) — V9
+
+```java
+@Entity
+@Table(name = "product_option",
+    uniqueConstraints = @UniqueConstraint(columnNames = {"product_id", "color", "size"}))
+public class ProductOption extends BaseEntity {
+
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "product_id", nullable = false)
+    private Long productId;
+
+    @Column(nullable = false, length = 30)
+    private String color;                  // 예: 블랙
+
+    @Column(nullable = false, length = 10)
+    private String size;                   // 예: M
+}
+```
+
+**특이사항:**
+- 손님이 실제로 고르는 단위 (상품 + 컬러 + 사이즈)
+- Inventory / CartItem / OrderItem / ReservationItem 모두 옵션을 참조
+- 가격은 Product에 있음 (옵션별 가격 차이는 확장 포인트)
+
+---
+
 ### Wishlist
 
 ```java
@@ -484,24 +513,24 @@ public class Cart extends BaseEntity {
 ```java
 @Entity
 @Table(name = "cart_item",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"cart_id", "product_id"}))
+    uniqueConstraints = @UniqueConstraint(columnNames = {"cart_id", "option_id"}))
 public class CartItem extends BaseEntity {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "cart_id", nullable = false)
-    private Cart cart;
+    @Column(name = "cart_id", nullable = false)
+    private Long cartId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
+    @Column(name = "option_id", nullable = false)
+    private Long optionId;                 // SKU 단위 (V9)
 
     @Column(nullable = false)
-    private Integer quantity;
+    private int quantity;                  // 같은 SKU 또 담으면 증가 (V9)
 }
 ```
+
+**특이사항:** 1차 전용
 
 ---
 
@@ -550,33 +579,35 @@ public class Order extends BaseEntity {
 ```java
 @Entity
 @Table(name = "order_item")
-public class OrderItem extends BaseEntity {
+public class OrderItem extends BaseLogEntity {   // append-only
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id", nullable = false)
-    private Order order;
+    @Column(name = "order_id", nullable = false)
+    private Long orderId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
+    @Column(name = "option_id", nullable = false)
+    private Long optionId;                 // SKU 단위 (V9)
 
     @Column(nullable = false, length = 100)
-    private String productName;            // 주문 시점 스냅샷
+    private String name;                   // 주문 시점 상품명 스냅샷
+
+    @Column(nullable = false, length = 50)
+    private String optionName;             // 주문 시점 옵션 스냅샷 "블랙 / M" (V9)
 
     @Column(nullable = false)
-    private Long price;                    // 주문 시점 스냅샷
+    private Long price;                    // 주문 시점 단가 스냅샷
 
     @Column(nullable = false)
-    private Integer quantity;
+    private int quantity;                  // (V9)
 }
 ```
 
 **특이사항:**
-- `productName`, `price` → 주문 당시 스냅샷 (상품 정보 변경돼도 유지, 고객 기준 진실)
-- 주문 시점에 `Product.name`, `Product.price`를 복사해서 저장
+- `name`, `optionName`, `price` → 주문 당시 스냅샷 (상품 정보 변경돼도 유지, 고객 기준 진실)
+- 주문 시점에 `Product.name`, `Product.price`, `ProductOption.color/size`를 복사해서 저장
+- 1차 ONLINE / 2차 FIELD 공통
 
 ---
 
@@ -617,26 +648,25 @@ public class Inventory extends BaseEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false, unique = true)
-    private Product product;
+    @Column(name = "option_id", nullable = false, unique = true)
+    private Long optionId;                 // SKU당 1행 (V9)
 
-    @Column(nullable = false)
-    private Integer quantity;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private InventoryStatus status;
+    private int availableQty;              // AVAILABLE(판매가능)
+    private int reservedQty;               // RESERVED(예약됨) — 1차/2차 공통
+    private int inTransitQty;              // IN_TRANSIT(이동중) — 2차 전용
+    private int unsellableQty;             // UNSELLABLE(판매불가) — 1차 반품 불량 / 2차 반납 불량
 
     @Version
     @Column(nullable = false)
-    private Long version;                  // 낙관적 락 — 동시 RESERVED 중복 방지
+    private Long version;
 }
 ```
 
 **특이사항:**
-- `@Version` → JPA 낙관적 락, 동시에 RESERVED 시도 시 하나만 성공
-- 동시성 제어 핵심 컬럼 — 절대 임의로 수정 금지
+- V9(A-9): 옷 한 벌 = 1행 → **SKU 1행 + 상태별 수량 칸**. 상태 이동 = 수량을 칸에서 칸으로
+- SOLD(판매완료)는 칸 없음 — 판매 수량은 OrderItem에서 계산
+- 동시성 제어: 조건부 UPDATE(`WHERE available_qty >= n`) vs `@Version` — InventoryService 구현 시 결정
+- DB CHECK로 음수 수량 최종 차단
 
 ---
 
@@ -650,31 +680,32 @@ public class InventoryLog extends BaseLogEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "inventory_id", nullable = false)
-    private Inventory inventory;
+    @Column(name = "inventory_id", nullable = false)
+    private Long inventoryId;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
-    private InventoryStatus fromStatus;
+    private InventoryStatus previousStatus;   // 어느 칸에서
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
-    private InventoryStatus toStatus;
+    private InventoryStatus newStatus;        // 어느 칸으로
 
-    @Column(nullable = false)
-    private Integer quantityChange;
+    private int quantity;                     // 옮겨진 수량, 항상 양수 (V9)
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private InventoryChangeReason reason;     // 이벤트 타입 Enum
+
+    private Long orderId;                     // 원인 주문, nullable (V9)
+    private Long reservationId;               // 원인 예약 (2차), nullable (V9)
 
     @Column(length = 255)
-    private String reason;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "related_order_id")
-    private Order relatedOrder;            // nullable
+    private String description;               // 추가 맥락 (불량 사유 등)
 }
 ```
 
-**특이사항:** append-only — `BaseLogEntity` 적용
+**특이사항:** append-only — `BaseLogEntity` 적용. 한 벌씩 추적하지 않으므로 원인 주문/예약을 함께 남김
 
 ---
 
@@ -825,12 +856,13 @@ public class InboundApiLog extends BaseLogEntity {
 | ProductHistory | @ManyToOne | Product | 단방향 |
 | Wishlist | @ManyToOne | Member, Product | 단방향 |
 | Cart | @OneToOne | Member | 단방향 |
-| CartItem | @ManyToOne | Cart, Product | 단방향 |
+| ProductOption | N:1 (ID 참조) | Product | 단방향 (V9) |
+| CartItem | N:1 (ID 참조) | Cart, ProductOption | 단방향 (V9) |
 | Order | @ManyToOne | Member | 단방향 |
-| OrderItem | @ManyToOne | Order, Product | 단방향 |
+| OrderItem | N:1 (ID 참조) | Order, ProductOption | 단방향 (V9) |
 | OrderHistory | @ManyToOne | Order | 단방향 |
-| Inventory | @OneToOne | Product | 단방향 |
-| InventoryLog | @ManyToOne | Inventory, Order | 단방향 |
+| Inventory | 1:1 (ID 참조) | ProductOption | 단방향 (V9) |
+| InventoryLog | N:1 (ID 참조) | Inventory (+ order_id / reservation_id 값만) | 단방향 (V9) |
 | Payment | @OneToOne | Order | 단방향 |
 | Delivery | @OneToOne | Order | 단방향 |
 

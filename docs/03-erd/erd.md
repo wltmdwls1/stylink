@@ -41,11 +41,16 @@ Category 1 ─── N Category (self, 계층형)
 Category 1 ─── N Product
 
 Product 1 ─── N ProductHistory
-Product 1 ─── 1 Inventory ─── N InventoryLog
-Product 1 ─── N Wishlist
-Product 1 ─── N CartItem
-Product 1 ─── N OrderItem
+Product 1 ─── N Wishlist                  (찜은 상품 단위)
+Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
+                  │
+                  ├─── 1 Inventory ─── N InventoryLog   (SKU당 재고 1행, 상태별 수량 칸)
+                  ├─── N CartItem
+                  ├─── N OrderItem
+                  └─── N ReservationItem   (2차)
 ```
+
+> V9(A-9): 재고를 "옷 한 벌 = 1행"에서 "SKU 1행 + 상태별 수량 칸"으로 변경
 
 ---
 
@@ -176,6 +181,24 @@ Product 1 ─── N OrderItem
 
 ---
 
+### product_option (상품 옵션 = SKU) — V9
+
+| 컬럼명 | 타입 | 제약조건 | 설명 |
+|--------|------|----------|------|
+| id | BIGINT | PK, AUTO_INCREMENT | 옵션 ID |
+| product_id | BIGINT | FK → product.id, NOT NULL | 상품 ID |
+| color | VARCHAR(30) | NOT NULL | 컬러 (예: 블랙) |
+| size | VARCHAR(10) | NOT NULL | 사이즈 (예: M) |
+| created_at | DATETIME | NOT NULL | |
+| updated_at | DATETIME | NOT NULL | |
+
+**유니크 제약:** `(product_id, color, size)`
+
+> 손님이 실제로 고르는 단위. 재고/장바구니/주문/예약은 모두 옵션을 참조
+> 가격은 product에 있음 (옵션별 가격 차이는 확장 포인트)
+
+---
+
 ### wishlist (찜)
 
 | 컬럼명 | 타입 | 제약조건 | 설명 |
@@ -219,16 +242,12 @@ Product 1 ─── N OrderItem
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 장바구니 상품 ID |
 | cart_id | BIGINT | FK → cart.id, NOT NULL | 장바구니 ID |
-| product_id | BIGINT | FK → product.id, NOT NULL | 상품 ID |
-| quantity | INT | NOT NULL, DEFAULT 1 | 수량 |
+| option_id | BIGINT | FK → product_option.id, NOT NULL | 옵션(SKU) ID (V9) |
+| quantity | INT | NOT NULL, DEFAULT 1, CHECK > 0 | 수량 (V9) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
-**유니크 제약:** `(cart_id, product_id)` — 동일 상품 중복 방지
+**유니크 제약:** `(cart_id, option_id)` — 같은 SKU를 또 담으면 quantity 증가
 
 ---
 
@@ -265,16 +284,14 @@ Product 1 ─── N OrderItem
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 주문 상품 ID |
 | order_id | BIGINT | FK → order.id, NOT NULL | 주문 ID |
-| product_id | BIGINT | FK → product.id, NOT NULL | 상품 ID |
-| product_name | VARCHAR(100) | NOT NULL | 상품명 스냅샷 (주문 시점) |
-| price | BIGINT | NOT NULL | 가격 스냅샷 (주문 시점) |
-| quantity | INT | NOT NULL | 수량 |
+| option_id | BIGINT | FK → product_option.id, NOT NULL | 옵션(SKU) ID (V9) |
+| name | VARCHAR(100) | NOT NULL | 상품명 스냅샷 (주문 시점) |
+| option_name | VARCHAR(50) | NOT NULL | 옵션 스냅샷 (예: 블랙 / M) (V9) |
+| price | BIGINT | NOT NULL | 단가 스냅샷 (주문 시점) |
+| quantity | INT | NOT NULL, CHECK > 0 | 수량 (V9) |
 | created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (MEMBER / SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
+
+> append-only (updated_at 없음) — 1차 ONLINE / 2차 FIELD 공통
 
 ---
 
@@ -297,20 +314,19 @@ Product 1 ─── N OrderItem
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 재고 ID |
-| product_id | BIGINT | FK → product.id, UNIQUE, NOT NULL | 상품 ID (1:1) |
-| quantity | INT | NOT NULL, DEFAULT 0 | 재고 수량 |
-| status | VARCHAR(20) | NOT NULL | 재고상태 Enum |
-| version | BIGINT | NOT NULL, DEFAULT 0 | 낙관적 락 버전 (동시성 제어) |
+| option_id | BIGINT | FK → product_option.id, UNIQUE, NOT NULL | 옵션(SKU) ID — SKU당 1행 |
+| available_qty | INT | NOT NULL, DEFAULT 0 | AVAILABLE(판매가능) 수량 |
+| reserved_qty | INT | NOT NULL, DEFAULT 0 | RESERVED(예약됨) 수량 — 1차 주문 / 2차 예약 공통 |
+| in_transit_qty | INT | NOT NULL, DEFAULT 0 | IN_TRANSIT(이동중) 수량 — 2차 전용 |
+| unsellable_qty | INT | NOT NULL, DEFAULT 0 | UNSELLABLE(판매불가) 수량 — 1차 반품 불량 / 2차 반납 불량 |
+| version | BIGINT | NOT NULL, DEFAULT 0 | 낙관적 락 (조건부 UPDATE 방식이면 미사용 가능 — 구현 시 결정) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 (ADMIN / SYSTEM) |
-| updated_by | BIGINT | | 수정자 ID |
-| updated_by_type | VARCHAR(20) | | 수정자 유형 |
 
-**재고 상태값:** `AVAILABLE` / `RESERVED` / `IN_TRANSIT` / `SOLD` / `UNSELLABLE`(2차 전용, 반납 검수 불량)
+**CHECK 제약:** 4개 수량 칸 모두 `>= 0` — 초과 판매 최종 방어선
 
-> `version` 컬럼: JPA `@Version` 낙관적 락으로 동시 HOLD 중복 방지
+> V9(A-9): status 칸 대신 상태별 수량 칸. 상태 이동 = 한 행 UPDATE로 수량을 칸에서 칸으로
+> SOLD(판매완료)는 칸 없음 — 판매 수량은 order_item에서 계산
 
 ---
 
@@ -320,14 +336,17 @@ Product 1 ─── N OrderItem
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 이력 ID |
 | inventory_id | BIGINT | FK → inventory.id, NOT NULL | 재고 ID |
-| from_status | VARCHAR(20) | NOT NULL | 변경 전 상태 |
-| to_status | VARCHAR(20) | NOT NULL | 변경 후 상태 |
-| quantity_change | INT | NOT NULL | 수량 변화량 |
-| reason | VARCHAR(255) | | 변경 사유 |
-| related_order_id | BIGINT | FK → order.id, nullable | 관련 주문 ID |
+| previous_status | VARCHAR(20) | NOT NULL | 어느 칸에서 (InventoryStatus) |
+| new_status | VARCHAR(20) | NOT NULL | 어느 칸으로 (InventoryStatus) |
+| quantity | INT | NOT NULL, CHECK > 0 | 옮겨진 수량 (V9) |
+| reason | VARCHAR(30) | NOT NULL | 이벤트 타입 Enum (InventoryChangeReason) |
+| order_id | BIGINT | nullable, FK 없음 | 원인 주문 — 1차 주문 / 2차 현장 주문 (V9) |
+| reservation_id | BIGINT | nullable, FK 없음 | 원인 예약 — 2차 (V9) |
+| description | VARCHAR(255) | | 추가 맥락 (불량 사유 등) |
 | created_at | DATETIME | NOT NULL | |
-| created_by | BIGINT | | 생성자 ID |
-| created_by_type | VARCHAR(20) | | 생성자 유형 |
+
+> 한 벌씩 추적하지 않으므로 원인(order_id / reservation_id)을 여기 남김. 입고 등은 둘 다 NULL
+> order_id / reservation_id는 FK 없음 (로그 테이블 — api_log와 같은 방식)
 
 ---
 
@@ -470,17 +489,20 @@ Product 1 ─── N OrderItem
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 예약 상품 ID |
 | reservation_id | BIGINT | FK → reservation.id, NOT NULL | 예약 ID |
-| inventory_id | BIGINT | FK → inventory.id, NOT NULL | 재고 ID (옷 한 벌) |
-| returned_at | DATETIME | nullable | 반납 확인 시각 — NULL이면 미반납 |
+| option_id | BIGINT | FK → product_option.id, NOT NULL | 옵션(SKU) ID (V9) |
+| quantity | INT | NOT NULL | 가져간 수량 (V9) |
+| sold_qty | INT | NOT NULL, DEFAULT 0 | 현장 구매 수량 — 현장 결제 성공 시 (V9) |
+| returned_qty | INT | NOT NULL, DEFAULT 0 | 반납 확인 수량 — BO 반납 검수 시, 정상+불량 (V9) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
 
-**유니크 제약:** `(reservation_id, inventory_id)`
+**유니크 제약:** `(reservation_id, option_id)`
+**CHECK 제약:** `quantity > 0`, `sold_qty + returned_qty <= quantity`
 
-> 1차 `order_item`과 같은 역할 — 예약 1건에 재고 여러 벌 연결 (V3 추가)
+> 1차 `order_item`과 같은 역할 — 예약 1건에 SKU별로 몇 벌 가져가는지 (V3 추가, V9에서 수량 방식으로 변경)
 > 출발(RESERVED→IN_TRANSIT) / 취소(RESERVED→AVAILABLE) / 반납 확인 / 반납 지연 알림 대상을 이 테이블로 조회
-> 반납 확인 대상: 예약 COMPLETED + 재고 IN_TRANSIT + `returned_at IS NULL`
-> `returned_at`이 필요한 이유: 같은 재고가 반납 후 다른 예약으로 다시 나가면, 옛 예약(COMPLETED)과의 연결이 남아 있어 반납 대상으로 잘못 잡힘
+> 미반납 수량 = `quantity - sold_qty - returned_qty` → 반납 확인 대상: 예약 COMPLETED + 미반납 수량 > 0
+> 옷 최대 개수(일반 5 / VIP 10)는 예약의 quantity 합계로 검사
 
 ### ~~styling_session (스타일링 세션)~~ — V6에서 삭제
 
