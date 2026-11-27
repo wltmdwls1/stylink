@@ -46,6 +46,10 @@ public class Reservation extends BaseEntity {
     @Column(name = "address", length = 255)
     private String address;
 
+    // 고객 요청 메모 (V11) — 예약할 때 스타일리스트에게 남기는 요청 사항, 선택 입력
+    @Column(name = "request_memo", length = 500)
+    private String requestMemo;
+
     // 출장비 (V8) — 예약 시점 금액 저장 (일반 20,000 / VIP 1회 무료면 0), 현장 결제 때 옷값과 합산 / 누적 구매금액 제외
     @Column(name = "travel_fee", nullable = false)
     private Long travelFee;

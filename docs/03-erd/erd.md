@@ -201,14 +201,12 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | id | BIGINT | PK, AUTO_INCREMENT | 찜 ID |
 | member_id | BIGINT | FK → member.id, NOT NULL | 고객 ID |
 | product_id | BIGINT | FK → product.id, NOT NULL | 상품 ID |
-| quantity | INT | nullable | 희망 수량 (2차 예약 시 활성화) |
-| memo | VARCHAR(255) | nullable | 스타일리스트에게 남기는 메모 (2차 예약 시 활성화) |
 | created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 **유니크 제약:** `(member_id, product_id)` — 동일 상품 중복 찜 방지
 
-> quantity, memo: 1차(온라인)에서는 null / 2차 예약 확정 시점에 입력
+> 찜은 "고객 + 상품" 관심 목록만 — INSERT/DELETE 전용 (append-only, updated_at 없음)
+> 사이즈/컬러와 몇 벌은 2차 예약 시 `reservation_item`에서, 스타일리스트 요청 메모는 `reservation.request_memo`에서
 
 ---
 
@@ -444,6 +442,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | scheduled_at | DATETIME | NOT NULL | 출장 예정 일시 |
 | zip_code | VARCHAR(10) | NOT NULL | 출장지 우편번호 — 서비스 지역 판단 (서울 한정, V2 추가) |
 | address | VARCHAR(255) | | 출장 주소 |
+| request_memo | VARCHAR(500) | nullable | 고객 요청 메모 — 스타일리스트에게 전달 (V11) |
 | travel_fee | BIGINT | NOT NULL, DEFAULT 0 | 출장비 — 예약 시점 금액 (기본 20,000, VIP 1회 무료면 0), 현장 결제 때 옷값과 합산 (V8) |
 | started_at | DATETIME | nullable | 출장 시작 시각 — IN_PROGRESS 전환 시 (V6, styling_session에서 이동) |
 | completed_at | DATETIME | nullable | 현장 완료 시각 — COMPLETED 전환 시, 반납 지연 알림 기준 (V6) |
@@ -472,6 +471,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 > 출발(RESERVED→IN_TRANSIT) / 취소(RESERVED→AVAILABLE) / 반납 확인 / 반납 지연 알림 대상을 이 테이블로 조회
 > 미반납 수량 = `quantity - sold_qty - returned_qty` → 반납 확인 대상: 예약 COMPLETED + 미반납 수량 > 0
 > 옷 최대 개수(일반 5 / VIP 10)는 예약의 quantity 합계로 검사
+> **같은 SKU는 1벌만** (`BusinessPolicy.FIELD_MAX_PER_SKU = 1`) — 현재 quantity는 항상 1, 정책이 바뀌어도 테이블 변경 없이 상수만 수정
 
 ### ~~styling_session (스타일링 세션)~~ — V6에서 삭제
 

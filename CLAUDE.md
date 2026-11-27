@@ -52,7 +52,8 @@
 O2O 출장 스타일링 서비스
 ```
 찜 → 스타일링 예약/즉시확정(CONFIRMED) → 출장시작(IN_PROGRESS) → 현장 결제(COMPLETED)
-들고 가는 옷: 찜 중 선택, 일반 5벌 / VIP 10벌
+들고 가는 옷: 찜 중 선택, 일반 5벌 / VIP 10벌, 같은 SKU(상품+컬러+사이즈)는 1벌만 — 같은 옷 추가 구매는 온라인 주문 안내
+고객 요청 메모: 예약 시 선택 입력 (reservation.request_memo) — 찜은 상품 목록만(수량/메모 없음)
 출장비: 20,000원 현장 후불 — 출장 끝날 때 고른 옷 + 출장비 한 번에 결제 (VIP 1회 무료)
 재고: AVAILABLE → RESERVED → IN_TRANSIT → SOLD
 취소: 출장 시작(IN_PROGRESS) 전만 가능 → RESERVED → AVAILABLE
