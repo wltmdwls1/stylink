@@ -159,7 +159,7 @@ batch   ──┘         │
 ### Phase 1 — 코딩 전 필수 ✅ 완료
 - [x] 상태 다이어그램 (재고/주문/예약/회원/결제/배송)
 - [x] 도메인 모델 정의서
-- [x] ERD (erd.md + erd.xml diagrams.net)
+- [x] ERD (erd.md — 테이블 표 + Mermaid 다이어그램 1차/2차)
 - [x] JPA Entity 설계서
 - [x] 인터뷰 Q&A + 설계 결정 근거 (design-decisions.md / interview-qa.md)
 
@@ -208,7 +208,7 @@ batch   ──┘         │
 - [x] docs 폴더 구조 생성
 - [x] 상태 다이어그램 완료 (docs/01-state-diagram/)
 - [x] 도메인 모델 정의서 완료 (docs/02-domain-model/)
-- [x] ERD 완료 (docs/03-erd/ — erd.md + erd.xml)
+- [x] ERD 완료 (docs/03-erd/erd.md — Mermaid 다이어그램 포함, erd.xml은 삭제)
 - [x] JPA Entity 설계서 완료 (docs/04-entity/)
 - [x] 인터뷰 Q&A + 설계 결정 근거 완료 (docs/05-interview-qa/)
 - [x] 멀티모듈 프로젝트 셋팅 완료 (6개 모듈, Gradle Wrapper, Application 클래스, application.yml)
