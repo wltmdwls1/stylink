@@ -20,9 +20,12 @@ public class OrderItem extends BaseLogEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "order_id", nullable = false)
-    private Long orderId;
+    // 객체 참조 (B) — 주문과 같이 생성, 주문 없이 의미 없음, 주문 상세에서 항상 같이 조회
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", nullable = false)
+    private Order order;
 
+    // ID 참조 (A) — 상품 카탈로그는 다른 영역
     @Column(name = "option_id", nullable = false)
     private Long optionId;
 

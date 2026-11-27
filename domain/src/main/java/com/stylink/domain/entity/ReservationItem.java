@@ -24,9 +24,12 @@ public class ReservationItem extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "reservation_id", nullable = false)
-    private Long reservationId;
+    // 객체 참조 (B) — 예약과 같이 생성되는 예약의 일부
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reservation_id", nullable = false)
+    private Reservation reservation;
 
+    // ID 참조 (A) — 상품 카탈로그는 다른 영역
     @Column(name = "option_id", nullable = false)
     private Long optionId;
 

@@ -160,7 +160,7 @@ batch   ──┘         │
 - [x] 상태 다이어그램 (재고/주문/예약/회원/결제/배송)
 - [x] 도메인 모델 정의서
 - [x] ERD (erd.md 테이블 표 + erd-diagram-1st.md / erd-diagram-2nd.md Mermaid 그림)
-- [x] JPA Entity 설계서
+- [x] JPA Entity 설계서 (실제 코드 기준으로 재생성)
 - [x] 인터뷰 Q&A + 설계 결정 근거 (design-decisions.md / interview-qa.md)
 
 ### Phase 2 — 구현 (현재 단계)

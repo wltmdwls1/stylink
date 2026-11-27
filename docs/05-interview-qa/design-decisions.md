@@ -363,6 +363,28 @@ MyBatis 실무 경험은 있으나, 포트폴리오에서 JPA 설계/활용 능�
 
 ---
 
+### 연관관계 — 묶음 안은 객체 참조, 밖은 ID 참조
+
+**결정:** 전부 `@ManyToOne`으로 엮지도, 전부 ID로 두지도 않고 기준을 정해 섞었다.
+
+**기준 — "이게 저것 없이 따로 존재할 수 있나?"**
+- **객체 참조(`@ManyToOne`/`@OneToOne`, LAZY)**: 생명주기가 붙어 있고(부모와 같이 생기고 부모 없이 의미 없음), 거의 항상 같이 쓰며, 자식 → 부모 방향일 때
+  - OrderItem → Order, CartItem → Cart, ReservationItem → Reservation(2차), MemberProfile → Member, ProductOption → Product
+- **ID 참조(`Long xxxId`)**: 하나라도 해당하면
+  - 각자 따로 살아감 (Order → Member)
+  - 다른 업무 영역 (Payment/Delivery → Order, 주문 상품 → ProductOption)
+  - 이력/로그 (InventoryLog, OrderHistory 등)
+  - 락이 걸리는 대상 (Inventory, StylistSchedule — 엮인 객체가 같이 로딩되면 락 범위·조회 비용이 커짐)
+
+**이유:**
+- 전부 객체로 엮으면 어디서든 그래프를 타고 이동할 수 있지만, N+1·프록시·LazyInitializationException을 모든 곳에서 신경 써야 한다.
+- 전부 ID면 단순하지만, 주문 상세처럼 항상 같이 보는 데이터도 매번 따로 조회해야 한다.
+- 묶음(애그리거트) 경계를 기준으로 나누면 꼭 필요한 곳에서만 fetch join을 쓰고, 나머지는 경계가 명확해진다.
+
+**면접 포인트:**
+- "왜 어떤 건 객체고 어떤 건 ID인가?" → 생명주기·사용 빈도·업무 영역·락 대상 4가지 기준으로 설명
+- 부모 쪽 컬렉션(`Order.items`)은 두지 않음(단방향) — 컬렉션 fetch join + 페이징 문제를 피하고, 필요해지면 그때 추가
+
 ### 서비스 아키텍처 — OrderService 오케스트레이터 패턴
 
 **설계:**

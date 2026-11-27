@@ -16,9 +16,11 @@ public class MemberProfile extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // 단방향 FK
-    @Column(name = "member_id", nullable = false, unique = true)
-    private Long memberId;
+    // 객체 참조 (B) — 회원가입 때 같이 생성되는 회원의 일부 (1:1, 단방향)
+    // FK가 member_profile 쪽에 있으므로 LAZY 정상 동작
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "member_id", nullable = false, unique = true)
+    private Member member;
 
     @Column(name = "height")
     private Integer height;
