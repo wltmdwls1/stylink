@@ -90,12 +90,17 @@ public abstract class BaseLogEntity {
 }
 ```
 
-### JpaAuditingConfig
+### JpaConfig (Entity/Repository 스캔 + Auditing)
 
 ```java
 /**
- * JPA Auditing — 작성일자/수정일자 + 작성자/수정자 자동 기록
+ * JPA 설정 — Entity/Repository 스캔 + Auditing
  *
+ * [스캔] 앱의 scanBasePackages("com.stylink")는 빈(@Component/@Configuration) 스캔에만 적용되고,
+ * Entity/Repository 스캔은 기본값이 메인 클래스 패키지(com.stylink.fo 등)라 domain 패키지를 못 봄
+ * → domain 위치를 여기서 직접 지정 (fo-api/bo-api/batch 모두 이 클래스를 빈 스캔으로 읽음)
+ *
+ * [Auditing] 작성일자/수정일자 + 작성자/수정자 자동 기록
  * 작성자/수정자는 "지금 누가 요청했나"를 알아야 하는데, 그 정보(Spring Security)는 앱 모듈에만 있음
  * → domain은 Security에 의존하지 않고, 각 앱 모듈이 "auditorProvider" 빈(AuditorAware)을 제공
  *   - fo-api: MEMBER:id
@@ -105,7 +110,9 @@ public abstract class BaseLogEntity {
  */
 @Configuration
 @EnableJpaAuditing(auditorAwareRef = "auditorProvider")
-public class JpaAuditingConfig {
+@EntityScan("com.stylink.domain.entity")
+@EnableJpaRepositories("com.stylink.domain.repository")
+public class JpaConfig {
 }
 ```
 
@@ -375,14 +382,17 @@ public class Member extends BaseEntity {
     private String name;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 20)
     private MemberStatus status;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "auth_status", nullable = false, length = 20)
     private AuthStatus authStatus;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "grade", nullable = false, length = 20)
     private MemberGrade grade;
 
@@ -451,6 +461,7 @@ public class Admin extends BaseEntity {
     private String name;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "role", nullable = false, length = 20)
     private AdminRole role;
 }
@@ -642,10 +653,12 @@ public class InventoryLog extends BaseLogEntity {
     private Long inventoryId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "previous_status", nullable = false, length = 20)
     private InventoryStatus previousStatus;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "new_status", nullable = false, length = 20)
     private InventoryStatus newStatus;
 
@@ -655,6 +668,7 @@ public class InventoryLog extends BaseLogEntity {
 
     // 이벤트 타입 Enum (필수)
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "reason", nullable = false, length = 30)
     private InventoryChangeReason reason;
 
@@ -770,6 +784,7 @@ public class Order extends BaseEntity {
 
     // 주문 유형 (V6) — 결제대기 만료 배치는 ONLINE만 대상
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "order_type", nullable = false, length = 20)
     private OrderType orderType;
 
@@ -778,6 +793,7 @@ public class Order extends BaseEntity {
     private Long reservationId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)
     private OrderStatus status;
 
@@ -851,6 +867,7 @@ public class OrderHistory extends BaseLogEntity {
     private Long orderId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)
     private OrderStatus status;
 }
@@ -876,6 +893,7 @@ public class Payment extends BaseEntity {
     private Long orderId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)
     private PaymentStatus status;
 
@@ -916,6 +934,7 @@ public class Delivery extends BaseEntity {
     private Long orderId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)
     private DeliveryStatus status;
 
@@ -1038,6 +1057,7 @@ public class Reservation extends BaseEntity {
     private Long stylistScheduleId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 20)
     private ReservationStatus status;
 
@@ -1228,5 +1248,5 @@ public class InboundApiLog extends BaseLogEntity {
 | 전화번호 | `phone`은 AES256 암호화(복호화 가능, 화면 표시용), `phone_hash`는 SHA-256(중복체크/검색) |
 | 이력 테이블 | INSERT만 허용 (ProductHistory, OrderItem, OrderHistory, InventoryLog, Api 로그, Wishlist) |
 | ALL LAZY | 객체 참조 5개 모두 LAZY — 트랜잭션 밖 접근 시 LazyInitializationException 주의 |
-| Enum 저장 | `@Enumerated(EnumType.STRING)` — ORDINAL 사용 금지 |
+| Enum 저장 | `@Enumerated(EnumType.STRING)` + `@JdbcTypeCode(SqlTypes.VARCHAR)` — ORDINAL 사용 금지, DB는 VARCHAR (Hibernate 6.2+는 MySQL에서 DB ENUM 타입을 기대 → validate 실패 방지. DB ENUM은 값 추가마다 ALTER 필요해서 안 씀) |
 | 금액 | `BigDecimal` + DECIMAL(15,2) — 비교는 `compareTo`(equals는 scale까지 비교), 나눗셈·비율 계산 후 `BusinessPolicy.MONEY_SCALE`/`MONEY_ROUNDING`으로 원 단위 확정 (V12) |

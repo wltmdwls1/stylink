@@ -4,6 +4,8 @@ import com.stylink.domain.entity.base.BaseLogEntity;
 import com.stylink.domain.enums.InventoryChangeReason;
 import com.stylink.domain.enums.InventoryStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -26,10 +28,12 @@ public class InventoryLog extends BaseLogEntity {
     private Long inventoryId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "previous_status", nullable = false, length = 20)
     private InventoryStatus previousStatus;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "new_status", nullable = false, length = 20)
     private InventoryStatus newStatus;
 
@@ -39,6 +43,7 @@ public class InventoryLog extends BaseLogEntity {
 
     // 이벤트 타입 Enum (필수)
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "reason", nullable = false, length = 30)
     private InventoryChangeReason reason;
 

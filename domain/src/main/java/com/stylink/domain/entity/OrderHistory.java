@@ -3,6 +3,8 @@ package com.stylink.domain.entity;
 import com.stylink.domain.entity.base.BaseLogEntity;
 import com.stylink.domain.enums.OrderStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -24,6 +26,7 @@ public class OrderHistory extends BaseLogEntity {
     private Long orderId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)
     private OrderStatus status;
 }

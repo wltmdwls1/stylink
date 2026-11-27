@@ -4,6 +4,8 @@ import com.stylink.domain.entity.base.BaseEntity;
 import com.stylink.domain.enums.OrderStatus;
 import com.stylink.domain.enums.OrderType;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -34,6 +36,7 @@ public class Order extends BaseEntity {
 
     // 주문 유형 (V6) — 결제대기 만료 배치는 ONLINE만 대상
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "order_type", nullable = false, length = 20)
     private OrderType orderType;
 
@@ -42,6 +45,7 @@ public class Order extends BaseEntity {
     private Long reservationId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)
     private OrderStatus status;
 
