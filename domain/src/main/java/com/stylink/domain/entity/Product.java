@@ -24,7 +24,7 @@ public class Product extends BaseEntity {
     @Column(name = "name", nullable = false, length = 100)
     private String name;
 
-    @Column(name = "price", nullable = false, precision = 10, scale = 0)
+    @Column(name = "price", nullable = false, precision = 15, scale = 2)
     private BigDecimal price;
 
     @Column(name = "description", columnDefinition = "TEXT")

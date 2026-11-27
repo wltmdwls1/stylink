@@ -1,5 +1,8 @@
 package com.stylink.domain.policy;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 /**
  * 비즈니스 정책 값 모음 (fo-api / bo-api / batch 공통)
  *
@@ -13,10 +16,20 @@ public final class BusinessPolicy {
     private BusinessPolicy() {
     }
 
+    // ===== 금액 규칙 (1차/2차 공통) =====
+    // 금액은 BigDecimal + DECIMAL(15,2) — 상수는 문자열로 생성 (new BigDecimal(0.1)은 double 오차가 그대로 들어감)
+    // 비교는 compareTo (equals는 scale까지 비교 → 10000 ≠ 10000.00)
+
+    /** 최종 금액 자릿수 — 원 단위 확정 (DB는 DECIMAL(15,2)로 계산 여유를 둠) */
+    public static final int MONEY_SCALE = 0;
+
+    /** 원 미만 처리 — 반올림. 나눗셈·비율 계산(수수료, 부분취소 안분) 후 반드시 setScale(MONEY_SCALE, MONEY_ROUNDING) */
+    public static final RoundingMode MONEY_ROUNDING = RoundingMode.HALF_UP;
+
     // ===== 공통 (1차/2차) =====
 
     /** VIP 기준 누적 구매금액 (원) — 1차 구매확정 / 2차 현장 결제 시 반영, 출장비 제외 */
-    public static final long VIP_THRESHOLD_AMOUNT = 1_000_000L;
+    public static final BigDecimal VIP_THRESHOLD_AMOUNT = new BigDecimal("1000000");
 
     // ===== 1차 (온라인) =====
 
@@ -29,7 +42,7 @@ public final class BusinessPolicy {
     // ===== 2차 (출장) =====
 
     /** 기본 출장비 (원) — 현장 후불, 예약 시점 금액을 reservation.travel_fee에 저장 */
-    public static final long TRAVEL_FEE = 20_000L;
+    public static final BigDecimal TRAVEL_FEE = new BigDecimal("20000");
 
     /** VIP 무료 출장 취소 시 무료 기회 복구 기준 (시간) — 출장 이 시간 전까지 고객 취소면 복구, 이내면 소진 */
     public static final int FREE_TRAVEL_RESTORE_HOURS = 24;

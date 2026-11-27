@@ -197,6 +197,9 @@ batch   ──┘         │
 - **Enum + 한글 설명** 패턴으로 모든 상태값 관리 (`private final String description`)
 - **1차(온라인)** 와 **2차(출장)** 를 코드/주석에서 항상 명확히 구분
 - 재고 HOLD 시 **동시성 제어** 필수 (중복 HOLD / 초과 판매 방지)
+- **금액은 BigDecimal + DECIMAL(15,2)** — double/float 금지, 생성은 문자열 또는 `valueOf`
+- **금액 비교는 `compareTo`** — equals는 scale까지 비교 (10000 ≠ 10000.00), 테스트는 `isEqualByComparingTo`
+- 나눗셈/비율 계산 후 `BusinessPolicy.MONEY_SCALE` / `MONEY_ROUNDING` 적용 (원 단위 확정)
 
 ---
 

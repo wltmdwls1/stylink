@@ -3,7 +3,8 @@
 > 상세 필드 및 테이블 구조를 정의합니다.
 > 모든 상태값(status)은 Enum + 한글 설명 방식으로 관리합니다.
 > 공통 필드: 작성자 / 작성일자 / 수정자 / 수정일자 (JPA Auditing 자동 기록, 아래 공통 Audit 필드 참고)
-> 기준: Flyway V11 (실제 DB 스키마와 일치)
+> 금액 칸: DECIMAL(15,2) / Java BigDecimal — 최종 금액은 원 단위 확정 후 저장, 비교는 compareTo (V12)
+> 기준: Flyway V12 (실제 DB 스키마와 일치)
 
 ---
 
@@ -109,7 +110,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | status | VARCHAR(20) | NOT NULL | 회원상태 (ACTIVE / WITHDRAWN) |
 | auth_status | VARCHAR(20) | NOT NULL | 인증상태 (UNVERIFIED / VERIFIED) |
 | grade | VARCHAR(20) | NOT NULL | 등급 (NORMAL / VIP) |
-| total_purchase_amount | BIGINT | DEFAULT 0 | 누적 구매금액 (VIP 등급 기준) — 1차 구매확정 / 2차 현장 결제 시 반영, 출장비 제외 |
+| total_purchase_amount | DECIMAL(15,2) | DEFAULT 0 | 누적 구매금액 (VIP 등급 기준) — 1차 구매확정 / 2차 현장 결제 시 반영, 출장비 제외 |
 | free_travel_used | TINYINT(1) | NOT NULL, DEFAULT 0 | VIP 출장비 1회 무료 사용 여부 (V8) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
@@ -158,7 +159,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | id | BIGINT | PK, AUTO_INCREMENT | 상품 ID |
 | category_id | BIGINT | FK → category.id, NOT NULL | 카테고리 ID |
 | name | VARCHAR(100) | NOT NULL | 상품명 (현재) |
-| price | BIGINT | NOT NULL | 가격 (현재) |
+| price | DECIMAL(15,2) | NOT NULL | 가격 (현재) |
 | description | TEXT | | 상품 설명 (현재) |
 | image_url | VARCHAR(500) | | 대표 이미지 (현재, S3 URL) |
 | created_at | DATETIME | NOT NULL | |
@@ -176,7 +177,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | id | BIGINT | PK, AUTO_INCREMENT | 이력 ID |
 | product_id | BIGINT | FK → product.id, NOT NULL | 상품 ID |
 | name | VARCHAR(100) | NOT NULL | 변경 전 상품명 |
-| price | BIGINT | NOT NULL | 변경 전 가격 |
+| price | DECIMAL(15,2) | NOT NULL | 변경 전 가격 |
 | description | TEXT | | 변경 전 상품 설명 |
 | image_url | VARCHAR(500) | | 변경 전 대표 이미지 |
 | created_at | DATETIME | NOT NULL | |
@@ -257,7 +258,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | order_type | VARCHAR(20) | NOT NULL, DEFAULT 'ONLINE' | 주문 유형 — ONLINE(1차 온라인) / FIELD(2차 출장 현장) (V6 추가) |
 | reservation_id | BIGINT | FK → reservation.id, nullable | 2차 현장 주문일 때만 — 출장 예약 연결 (V6 추가) |
 | status | VARCHAR(30) | NOT NULL | 주문상태 Enum |
-| total_price | BIGINT | NOT NULL | 총 주문금액 |
+| total_price | DECIMAL(15,2) | NOT NULL | 총 주문금액 |
 | version | BIGINT | NOT NULL, DEFAULT 0 | 낙관적 락 — 결제 vs 결제대기 만료 배치 동시 처리 방지 (V4 추가) |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
@@ -279,7 +280,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | option_id | BIGINT | FK → product_option.id, NOT NULL | 옵션(SKU) ID (V9) |
 | name | VARCHAR(100) | NOT NULL | 상품명 스냅샷 (주문 시점) |
 | option_name | VARCHAR(50) | NOT NULL | 옵션 스냅샷 (예: 블랙 / M) (V9) |
-| price | BIGINT | NOT NULL | 단가 스냅샷 (주문 시점) |
+| price | DECIMAL(15,2) | NOT NULL | 단가 스냅샷 (주문 시점) |
 | quantity | INT | NOT NULL, CHECK > 0 | 수량 (V9) |
 | created_at | DATETIME | NOT NULL | |
 
@@ -347,7 +348,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | id | BIGINT | PK, AUTO_INCREMENT | 결제 ID |
 | order_id | BIGINT | FK → order.id, UNIQUE, NOT NULL | 주문 ID (1:1) |
 | status | VARCHAR(30) | NOT NULL | 결제상태 Enum |
-| amount | BIGINT | NOT NULL | 결제금액 |
+| amount | DECIMAL(15,2) | NOT NULL | 결제금액 |
 | pg_transaction_id | VARCHAR(100) | | PG사 거래 ID (Mock) |
 | fail_code | VARCHAR(50) | | 결제 실패 코드 (1차, V5) — PG 에러코드 그대로 / PG 응답 없으면 PG_CONNECTION_FAILED, PG_TIMEOUT |
 | fail_message | VARCHAR(255) | | 결제 실패 메시지 (1차, V5) |
@@ -450,7 +451,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | zip_code | VARCHAR(10) | NOT NULL | 출장지 우편번호 — 서비스 지역 판단 (서울 한정, V2 추가) |
 | address | VARCHAR(255) | | 출장 주소 |
 | request_memo | VARCHAR(500) | nullable | 고객 요청 메모 — 스타일리스트에게 전달 (V11) |
-| travel_fee | BIGINT | NOT NULL, DEFAULT 0 | 출장비 — 예약 시점 금액 (기본 20,000, VIP 1회 무료면 0), 현장 결제 때 옷값과 합산 (V8) |
+| travel_fee | DECIMAL(15,2) | NOT NULL, DEFAULT 0 | 출장비 — 예약 시점 금액 (기본 20,000, VIP 1회 무료면 0), 현장 결제 때 옷값과 합산 (V8) |
 | started_at | DATETIME | nullable | 출장 시작 시각 — IN_PROGRESS 전환 시 (V6, styling_session에서 이동) |
 | completed_at | DATETIME | nullable | 현장 완료 시각 — COMPLETED 전환 시, 반납 지연 알림 기준 (V6) |
 | created_at | DATETIME | NOT NULL | |

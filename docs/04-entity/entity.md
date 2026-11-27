@@ -387,7 +387,7 @@ public class Member extends BaseEntity {
     private MemberGrade grade;
 
     // 누적 구매 금액 (VIP 등급 판단 기준)
-    @Column(name = "total_purchase_amount", nullable = false, precision = 12, scale = 0)
+    @Column(name = "total_purchase_amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal totalPurchaseAmount;
 
     // VIP 출장비 1회 무료 사용 여부 (V8) — 24시간 전 고객 취소 / 회사 사정 취소 시에만 false로 복구
@@ -497,7 +497,7 @@ public class Product extends BaseEntity {
     @Column(name = "name", nullable = false, length = 100)
     private String name;
 
-    @Column(name = "price", nullable = false, precision = 10, scale = 0)
+    @Column(name = "price", nullable = false, precision = 15, scale = 2)
     private BigDecimal price;
 
     @Column(name = "description", columnDefinition = "TEXT")
@@ -530,7 +530,7 @@ public class ProductHistory extends BaseLogEntity {
     @Column(name = "name", nullable = false, length = 100)
     private String name;
 
-    @Column(name = "price", nullable = false, precision = 10, scale = 0)
+    @Column(name = "price", nullable = false, precision = 15, scale = 2)
     private BigDecimal price;
 
     @Column(name = "description", columnDefinition = "TEXT")
@@ -781,7 +781,7 @@ public class Order extends BaseEntity {
     @Column(name = "status", nullable = false, length = 30)
     private OrderStatus status;
 
-    @Column(name = "total_amount", nullable = false, precision = 12, scale = 0)
+    @Column(name = "total_amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal totalAmount;
 
     // 낙관적 락 — 결제(PENDING→PAID)와 만료 배치(PENDING→FAILED)가 동시에 바꾸면 늦은 쪽 실패
@@ -825,8 +825,8 @@ public class OrderItem extends BaseLogEntity {
     private String optionName;
 
     // 주문 시점 단가 스냅샷
-    @Column(name = "price", nullable = false)
-    private Long price;
+    @Column(name = "price", nullable = false, precision = 15, scale = 2)
+    private BigDecimal price;
 
     @Column(name = "quantity", nullable = false)
     private int quantity;
@@ -879,7 +879,7 @@ public class Payment extends BaseEntity {
     @Column(name = "status", nullable = false, length = 30)
     private PaymentStatus status;
 
-    @Column(name = "amount", nullable = false, precision = 12, scale = 0)
+    @Column(name = "amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
     // PG사 거래 ID (Mock)
@@ -1054,8 +1054,8 @@ public class Reservation extends BaseEntity {
     private String requestMemo;
 
     // 출장비 (V8) — 예약 시점 금액 저장 (일반 20,000 / VIP 1회 무료면 0), 현장 결제 때 옷값과 합산 / 누적 구매금액 제외
-    @Column(name = "travel_fee", nullable = false)
-    private Long travelFee;
+    @Column(name = "travel_fee", nullable = false, precision = 15, scale = 2)
+    private BigDecimal travelFee;
 
     // 출장 시작 시각 — IN_PROGRESS 전환 시 기록 (V6, styling_session에서 이동)
     @Column(name = "started_at")
@@ -1225,4 +1225,4 @@ public class InboundApiLog extends BaseLogEntity {
 | 이력 테이블 | INSERT만 허용 (ProductHistory, OrderItem, OrderHistory, InventoryLog, Api 로그, Wishlist) |
 | ALL LAZY | 객체 참조 5개 모두 LAZY — 트랜잭션 밖 접근 시 LazyInitializationException 주의 |
 | Enum 저장 | `@Enumerated(EnumType.STRING)` — ORDINAL 사용 금지 |
-| 금액 타입 | 현재 혼재 (Product.price·Order.totalAmount `BigDecimal` / 나머지 `Long`, DB는 BIGINT) — 통일 결정 예정 |
+| 금액 | `BigDecimal` + DECIMAL(15,2) — 비교는 `compareTo`(equals는 scale까지 비교), 나눗셈·비율 계산 후 `BusinessPolicy.MONEY_SCALE`/`MONEY_ROUNDING`으로 원 단위 확정 (V12) |
