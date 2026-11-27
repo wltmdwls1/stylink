@@ -9,8 +9,8 @@
 
 ## ERD 다이어그램 (Mermaid)
 
-> 그림은 PK / FK / 핵심 칸만 표시 — 전체 칸은 아래 테이블별 표 참고
-> 공통 Audit 칸(created_by/at, updated_by/at)은 생략
+> 그림에 테이블별 칸을 모두 표시 (실제 DB V11 기준)
+> **공통 Audit 칸은 생략** — 모든 일반 테이블에 작성자/작성일자/수정자/수정일자, 이력 테이블에 작성자/작성일자 (아래 "공통 Audit 필드" 참고)
 > 테이블이 바뀌면 **이 그림과 아래 표를 같이 수정** (V 파일 추가할 때 함께)
 > IntelliJ에서 그림이 안 보이면: Settings → Languages & Frameworks → Markdown → Mermaid 켜기
 
@@ -43,31 +43,45 @@ erDiagram
 
     member {
         bigint id PK
-        varchar email UK
-        varchar phone_hash UK "중복체크용 해시"
+        varchar email UK "로그인 ID"
+        varchar password "BCrypt"
+        varchar phone "AES256 암호화"
+        varchar phone_hash UK "SHA-256, 중복체크"
+        varchar name
+        varchar status "ACTIVE / WITHDRAWN"
+        varchar auth_status "UNVERIFIED / VERIFIED"
         varchar grade "NORMAL / VIP"
-        bigint total_purchase_amount
-        tinyint free_travel_used "2차 VIP 무료 출장"
+        bigint total_purchase_amount "누적 구매금액"
+        tinyint free_travel_used "VIP 무료 출장 사용 (2차)"
     }
     member_profile {
         bigint id PK
         bigint member_id FK,UK
+        int height "cm"
+        int weight "kg"
+        varchar top_size
+        varchar bottom_size
     }
     category {
         bigint id PK
-        bigint parent_id FK "null = 대분류"
         varchar name
+        bigint parent_id FK "null = 대분류"
     }
     product {
         bigint id PK
         bigint category_id FK
         varchar name
         bigint price
+        text description
+        varchar image_url "S3"
     }
     product_history {
         bigint id PK
         bigint product_id FK
+        varchar name "변경 전 값"
         bigint price "변경 전 값"
+        text description "변경 전 값"
+        varchar image_url "변경 전 값"
     }
     product_option {
         bigint id PK
@@ -82,21 +96,22 @@ erDiagram
         int reserved_qty "예약됨"
         int in_transit_qty "이동중 (2차)"
         int unsellable_qty "판매불가"
-        bigint version
+        bigint version "낙관적 락"
     }
     inventory_log {
         bigint id PK
         bigint inventory_id FK
-        varchar previous_status
-        varchar new_status
-        int quantity
-        varchar reason
-        bigint order_id "FK 없음"
-        bigint reservation_id "FK 없음 (2차)"
+        varchar previous_status "어느 칸에서"
+        varchar new_status "어느 칸으로"
+        int quantity "옮겨진 수량"
+        varchar reason "InventoryChangeReason"
+        bigint order_id "원인 주문 (FK 없음)"
+        bigint reservation_id "원인 예약 (FK 없음, 2차)"
+        varchar description "불량 사유 등"
     }
     wishlist {
         bigint id PK
-        bigint member_id FK
+        bigint member_id FK "UK(member_id, product_id)"
         bigint product_id FK
     }
     cart {
@@ -105,27 +120,27 @@ erDiagram
     }
     cart_item {
         bigint id PK
-        bigint cart_id FK
+        bigint cart_id FK "UK(cart_id, option_id)"
         bigint option_id FK
         int quantity
     }
     orders {
         bigint id PK
-        varchar order_number UK
+        varchar order_number UK "ORD+날짜8+시퀀스5"
         bigint member_id FK
         varchar order_type "ONLINE / FIELD"
         bigint reservation_id FK "FIELD만 (2차)"
         varchar status
         bigint total_amount
-        bigint version
+        bigint version "낙관적 락"
     }
     order_item {
         bigint id PK
         bigint order_id FK
         bigint option_id FK
-        varchar name "스냅샷"
-        varchar option_name "스냅샷"
-        bigint price "스냅샷"
+        varchar name "상품명 스냅샷"
+        varchar option_name "옵션 스냅샷"
+        bigint price "단가 스냅샷"
         int quantity
     }
     order_history {
@@ -138,18 +153,40 @@ erDiagram
         bigint order_id FK,UK
         varchar status
         bigint amount
+        varchar pg_transaction_id
         varchar fail_code
+        varchar fail_message
     }
     delivery {
         bigint id PK
         bigint order_id FK,UK
         varchar status
+        varchar zip_code
+        varchar address
+        varchar address_detail
         varchar tracking_number
-        datetime delivered_at "구매확정 기준"
+        datetime delivered_at "반품 7일, 구매확정 기준"
+    }
+    outbound_api_log {
+        bigint id PK
+        bigint order_id "FK 없음"
+        varchar api_type "PG / DELIVERY / NOTIFICATION / AUTH"
+        text request_body
+        text response_body
+        int status_code
+    }
+    inbound_api_log {
+        bigint id PK
+        bigint order_id "FK 없음"
+        varchar api_source "DELIVERY / PG 등"
+        text request_body
+        text response_body
+        int status_code
     }
 ```
 
-> `admin`, `outbound_api_log` / `inbound_api_log`는 FK 관계가 없어 그림에서 생략 (api_log의 order_id는 값만 저장)
+> `outbound_api_log` / `inbound_api_log`는 FK 없이 order_id 값만 저장 → 선 없음
+> `admin`은 2차 그림 참고 (1차에서는 BO 로그인 계정으로만 사용, FK 관계 없음)
 
 ### 2차 (O2O 출장)
 
@@ -169,42 +206,58 @@ erDiagram
 
     admin {
         bigint id PK
-        varchar email UK
+        varchar email UK "로그인 ID"
+        varchar password "BCrypt"
+        varchar name
         varchar role "SUPER_ADMIN / MANAGER"
     }
     stylist {
         bigint id PK
         bigint manager_id FK "admin (MANAGER)"
-        varchar email UK
-        varchar phone_hash UK
+        varchar name
+        varchar email UK "bo-api 로그인 ID"
+        varchar password "BCrypt"
+        varchar phone "AES256 암호화"
+        varchar phone_hash UK "SHA-256"
+        varchar profile_image_url "S3"
     }
     stylist_schedule {
         bigint id PK
         bigint stylist_id FK
         datetime available_at
         tinyint is_booked
-        bigint version
+        bigint version "낙관적 락"
     }
     member {
         bigint id PK
+        varchar email UK
+        varchar password
+        varchar phone
+        varchar phone_hash UK
+        varchar name
+        varchar status
+        varchar auth_status
         varchar grade "옷 일반 5 / VIP 10벌"
-        tinyint free_travel_used
+        bigint total_purchase_amount
+        tinyint free_travel_used "VIP 무료 출장 사용"
     }
     reservation {
         bigint id PK
         bigint member_id FK
         bigint stylist_id FK
         bigint stylist_schedule_id FK
-        varchar status
+        varchar status "CONFIRMED / IN_PROGRESS / COMPLETED / CANCELLED"
         datetime scheduled_at
         varchar zip_code "서울 01~08"
+        varchar address
         varchar request_memo "고객 요청"
         bigint travel_fee "예약 시점 출장비"
+        datetime started_at "출장 시작"
         datetime completed_at "반납 지연 기준"
     }
     reservation_item {
         bigint id PK
-        bigint reservation_id FK
+        bigint reservation_id FK "UK(reservation_id, option_id)"
         bigint option_id FK
         int quantity "SKU당 1벌"
         int sold_qty "현장 구매"
@@ -219,14 +272,21 @@ erDiagram
     inventory {
         bigint id PK
         bigint option_id FK,UK
-        int reserved_qty
-        int in_transit_qty
+        int available_qty "판매가능"
+        int reserved_qty "예약됨"
+        int in_transit_qty "이동중"
+        int unsellable_qty "판매불가"
+        bigint version "낙관적 락"
     }
     orders {
         bigint id PK
-        bigint reservation_id FK
+        varchar order_number UK
+        bigint member_id FK
         varchar order_type "FIELD"
+        bigint reservation_id FK
+        varchar status "PENDING / PAID / FAILED"
         bigint total_amount "옷값 + 출장비"
+        bigint version "낙관적 락"
     }
 ```
 
