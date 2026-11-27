@@ -49,7 +49,7 @@
 
 > 숫자 ID만 두면 member/admin/stylist ID가 겹쳐 어느 테이블인지 모름 → 유형을 문자열에 포함 (별도 `_type` 칸 없음)
 > 값은 JPA Auditing(`@CreatedBy`/`@LastModifiedBy` + 앱 모듈별 `AuditorAware`)이 자동으로 채움 — Service에서 직접 세팅하지 않음
-> 아래 테이블별 표에는 `created_by`/`updated_by`를 생략 (위 공통 규칙대로 모든 테이블에 있음)
+> 아래 테이블별 표에는 공통 Audit 칸(`created_by`/`created_at`/`updated_by`/`updated_at`)을 모두 생략 — 제목에 "append-only"가 붙은 표는 2칸, 나머지는 4칸
 
 ---
 
@@ -90,8 +90,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | id | BIGINT | PK, AUTO_INCREMENT | 카테고리 ID |
 | name | VARCHAR(50) | NOT NULL | 카테고리명 |
 | parent_id | BIGINT | FK → category.id, nullable | 상위 카테고리 ID (null = 대분류) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 > 2단계 고정 (대분류: parent_id = null / 중분류: parent_id = 대분류 ID)
 > depth 컬럼 없음 — parent_id IS NULL 여부로 대/중분류 구분
@@ -106,14 +104,13 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | email | VARCHAR(100) | UNIQUE, NOT NULL | 이메일 (로그인 ID) |
 | password | VARCHAR(255) | NOT NULL | BCrypt 암호화된 비밀번호 |
 | name | VARCHAR(50) | NOT NULL | 이름 |
-| phone | VARCHAR(255) | UNIQUE, NOT NULL | 전화번호 (AES256 암호화 저장, 조회 시 마스킹) |
+| phone | VARCHAR(255) | NOT NULL | 전화번호 (AES256 암호화 저장, 조회 시 마스킹) — 암호화 값이 매번 달라 UNIQUE 불가 |
+| phone_hash | VARCHAR(64) | UNIQUE, NOT NULL | 전화번호 SHA-256 해시 (중복체크/검색용) |
 | status | VARCHAR(20) | NOT NULL | 회원상태 (ACTIVE / WITHDRAWN) |
 | auth_status | VARCHAR(20) | NOT NULL | 인증상태 (UNVERIFIED / VERIFIED) |
 | grade | VARCHAR(20) | NOT NULL | 등급 (NORMAL / VIP) |
 | total_purchase_amount | DECIMAL(15,2) | DEFAULT 0 | 누적 구매금액 (VIP 등급 기준) — 1차 구매확정 / 2차 현장 결제 시 반영, 출장비 제외 |
 | free_travel_used | TINYINT(1) | NOT NULL, DEFAULT 0 | VIP 출장비 1회 무료 사용 여부 (V8) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 > 스타일링 스펙 정보(height/weight 등)는 member_profile 테이블로 분리
 
@@ -129,8 +126,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | weight | INT | nullable | 몸무게 (kg) |
 | top_size | VARCHAR(10) | nullable | 상의 사이즈 (S/M/L/XL 등) |
 | bottom_size | VARCHAR(10) | nullable | 하의 사이즈 |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 > 2차 O2O 출장 스타일링에서만 사용하는 스타일링 스펙 정보
 > 회원가입 시 선택 입력 (nullable) — 2차 예약 신청 시 ReservationService에서 필수 여부 체크
@@ -147,8 +142,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | password | VARCHAR(255) | NOT NULL | BCrypt 암호화된 비밀번호 |
 | name | VARCHAR(50) | NOT NULL | 이름 |
 | role | VARCHAR(20) | NOT NULL | 권한 (SUPER_ADMIN / MANAGER) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 ---
 
@@ -162,8 +155,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | price | DECIMAL(15,2) | NOT NULL | 가격 (현재) |
 | description | TEXT | | 상품 설명 (현재) |
 | image_url | VARCHAR(500) | | 대표 이미지 (현재, S3 URL) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 > 현재 상품 정보(name, price 등)를 직접 보유
 > 변경 시 변경 전 값을 product_history에 INSERT 후 product UPDATE
@@ -180,7 +171,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | price | DECIMAL(15,2) | NOT NULL | 변경 전 가격 |
 | description | TEXT | | 변경 전 상품 설명 |
 | image_url | VARCHAR(500) | | 변경 전 대표 이미지 |
-| created_at | DATETIME | NOT NULL | |
 
 > 상품 정보 변경 시 변경 전 값을 INSERT (append-only)
 > 현재 상품 정보는 product 테이블에서 직접 조회
@@ -196,8 +186,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | product_id | BIGINT | FK → product.id, NOT NULL | 상품 ID |
 | color | VARCHAR(30) | NOT NULL | 컬러 (예: 블랙) |
 | size | VARCHAR(10) | NOT NULL | 사이즈 (예: M) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 **유니크 제약:** `(product_id, color, size)`
 
@@ -206,14 +194,13 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 
 ---
 
-### wishlist (찜)
+### wishlist (찜) — append-only
 
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 찜 ID |
 | member_id | BIGINT | FK → member.id, NOT NULL | 고객 ID |
 | product_id | BIGINT | FK → product.id, NOT NULL | 상품 ID |
-| created_at | DATETIME | NOT NULL | |
 
 **유니크 제약:** `(member_id, product_id)` — 동일 상품 중복 찜 방지
 
@@ -228,8 +215,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 장바구니 ID |
 | member_id | BIGINT | FK → member.id, UNIQUE, NOT NULL | 고객 ID (1:1) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 ---
 
@@ -241,8 +226,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | cart_id | BIGINT | FK → cart.id, NOT NULL | 장바구니 ID |
 | option_id | BIGINT | FK → product_option.id, NOT NULL | 옵션(SKU) ID (V9) |
 | quantity | INT | NOT NULL, DEFAULT 1, CHECK > 0 | 수량 (V9) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 **유니크 제약:** `(cart_id, option_id)` — 같은 SKU를 또 담으면 quantity 증가
 
@@ -253,15 +236,13 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 주문 ID |
-| order_no | VARCHAR(30) | UNIQUE, NOT NULL | 주문번호 (예: ORD-20260513-00001) |
+| order_number | VARCHAR(16) | UNIQUE, NOT NULL | 고객 노출용 주문번호 — ORD + 날짜 8자리 + 순번 5자리 (예: ORD2026051300001) |
 | member_id | BIGINT | FK → member.id, NOT NULL | 고객 ID |
 | order_type | VARCHAR(20) | NOT NULL, DEFAULT 'ONLINE' | 주문 유형 — ONLINE(1차 온라인) / FIELD(2차 출장 현장) (V6 추가) |
 | reservation_id | BIGINT | FK → reservation.id, nullable | 2차 현장 주문일 때만 — 출장 예약 연결 (V6 추가) |
 | status | VARCHAR(30) | NOT NULL | 주문상태 Enum |
-| total_price | DECIMAL(15,2) | NOT NULL | 총 주문금액 |
+| total_amount | DECIMAL(15,2) | NOT NULL | 총 주문금액 |
 | version | BIGINT | NOT NULL, DEFAULT 0 | 낙관적 락 — 결제 vs 결제대기 만료 배치 동시 처리 방지 (V4 추가) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 **주문 상태값:**
 `PENDING` / `PAID` / `IN_PREPARATION` / `IN_DELIVERY` / `DELIVERED` / `PURCHASE_CONFIRMED`(구매확정, 1차 — V8) / `FAILED` / `CANCELLED` / `RETURN_REQUESTED` / `RETURNED`
@@ -271,7 +252,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 
 ---
 
-### order_item (주문 상품)
+### order_item (주문 상품) — append-only
 
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
@@ -282,7 +263,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | option_name | VARCHAR(50) | NOT NULL | 옵션 스냅샷 (예: 블랙 / M) (V9) |
 | price | DECIMAL(15,2) | NOT NULL | 단가 스냅샷 (주문 시점) |
 | quantity | INT | NOT NULL, CHECK > 0 | 수량 (V9) |
-| created_at | DATETIME | NOT NULL | |
 
 > append-only (updated_at 없음) — 1차 ONLINE / 2차 FIELD 공통
 
@@ -295,8 +275,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | id | BIGINT | PK, AUTO_INCREMENT | 이력 ID |
 | order_id | BIGINT | FK → order.id, NOT NULL | 주문 ID |
 | status | VARCHAR(30) | NOT NULL | 변경된 주문 상태 |
-| description | VARCHAR(255) | | 상태 변경 사유/설명 |
-| created_at | DATETIME | NOT NULL | |
 
 ---
 
@@ -311,8 +289,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | in_transit_qty | INT | NOT NULL, DEFAULT 0 | IN_TRANSIT(이동중) 수량 — 2차 전용 |
 | unsellable_qty | INT | NOT NULL, DEFAULT 0 | UNSELLABLE(판매불가) 수량 — 1차 반품 불량 / 2차 반납 불량 |
 | version | BIGINT | NOT NULL, DEFAULT 0 | 낙관적 락 (조건부 UPDATE 방식이면 미사용 가능 — 구현 시 결정) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 **CHECK 제약:** 4개 수량 칸 모두 `>= 0` — 초과 판매 최종 방어선
 
@@ -334,7 +310,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | order_id | BIGINT | nullable, FK 없음 | 원인 주문 — 1차 주문 / 2차 현장 주문 (V9) |
 | reservation_id | BIGINT | nullable, FK 없음 | 원인 예약 — 2차 (V9) |
 | description | VARCHAR(255) | | 추가 맥락 (불량 사유 등) |
-| created_at | DATETIME | NOT NULL | |
 
 > 한 벌씩 추적하지 않으므로 원인(order_id / reservation_id)을 여기 남김. 입고 등은 둘 다 NULL
 > order_id / reservation_id는 FK 없음 (로그 테이블 — api_log와 같은 방식)
@@ -352,8 +327,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | pg_transaction_id | VARCHAR(100) | | PG사 거래 ID (Mock) |
 | fail_code | VARCHAR(50) | | 결제 실패 코드 (1차, V5) — PG 에러코드 그대로 / PG 응답 없으면 PG_CONNECTION_FAILED, PG_TIMEOUT |
 | fail_message | VARCHAR(255) | | 결제 실패 메시지 (1차, V5) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 **결제 상태값:** `PENDING` / `SUCCESS` / `FAILED` / `CANCEL_REQUESTED` / `CANCELLED` / `REFUND_REQUESTED` / `REFUNDED`
 
@@ -366,13 +339,13 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | id | BIGINT | PK, AUTO_INCREMENT | 배송 ID |
 | order_id | BIGINT | FK → order.id, UNIQUE, NOT NULL | 주문 ID (1:1) |
 | status | VARCHAR(30) | NOT NULL | 배송상태 Enum |
-| tracking_no | VARCHAR(50) | | 운송장 번호 (Mock) |
-| delivered_at | DATETIME | nullable | 배송완료 시각 — 반품 가능 7일·구매확정 기준 (V8) |
+| zip_code | VARCHAR(10) | NOT NULL | 배송지 우편번호 |
 | address | VARCHAR(255) | NOT NULL | 배송지 주소 |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
+| address_detail | VARCHAR(100) | nullable | 배송지 상세주소 |
+| tracking_number | VARCHAR(100) | nullable | 운송장 번호 (Mock) |
+| delivered_at | DATETIME | nullable | 배송완료 시각 — 반품 가능 7일·구매확정 기준 (V8) |
 
-**배송 상태값:** `READY` / `SHIPPED` / `DELIVERED` / `RETURN_REQUESTED` / `RETURNED`
+**배송 상태값:** `READY`(배송준비) / `IN_DELIVERY`(배송중) / `DELIVERED`(배송완료) / `RETURN_REQUESTED`(반품요청) / `RETURNED`(반품완료)
 
 ---
 
@@ -381,13 +354,13 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 로그 ID |
-| api_type | VARCHAR(30) | NOT NULL | API 종류 (PG / DELIVERY / NOTIFICATION / AUTH) |
-| request_body | JSON | | 요청 값 |
-| response_body | JSON | | 응답 값 |
-| status_code | INT | | HTTP 상태코드 |
-| success | TINYINT(1) | NOT NULL | 성공 여부 |
-| related_id | VARCHAR(50) | | 관련 주문번호 / 예약번호 |
-| called_at | DATETIME | NOT NULL | 호출 시각 |
+| order_id | BIGINT | nullable, INDEX (FK 없음) | 연관 주문 ID |
+| api_type | VARCHAR(30) | NOT NULL | 호출 대상 시스템 (PG / DELIVERY / NOTIFICATION / AUTH) |
+| request_body | TEXT | nullable | 요청 값 |
+| response_body | TEXT | nullable | 응답 값 |
+| status_code | INT | nullable | HTTP 상태코드 — 성공 여부는 이 값으로 판단 (별도 success 칸 없음) |
+
+> 호출 시각은 공통 `created_at`(작성일자) 사용
 
 ---
 
@@ -396,13 +369,13 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 로그 ID |
-| source | VARCHAR(30) | NOT NULL | 수신 출처 (DELIVERY / STYLIST / NOTIFICATION / AUTH) |
-| request_body | JSON | | 수신한 요청 값 |
-| response_body | JSON | | 우리가 응답한 값 |
-| status_code | INT | | HTTP 상태코드 |
-| success | TINYINT(1) | NOT NULL | 처리 성공 여부 |
-| related_id | VARCHAR(50) | | 관련 주문번호 / 예약번호 |
-| received_at | DATETIME | NOT NULL | 수신 시각 |
+| order_id | BIGINT | nullable, INDEX (FK 없음) | 연관 주문 ID |
+| api_source | VARCHAR(30) | NOT NULL | 호출 출처 시스템 (DELIVERY / PG 등) |
+| request_body | TEXT | nullable | 수신한 요청 값 |
+| response_body | TEXT | nullable | 우리가 응답한 값 |
+| status_code | INT | nullable | HTTP 상태코드 — 성공 여부는 이 값으로 판단 |
+
+> 수신 시각은 공통 `created_at`(작성일자) 사용
 
 ---
 
@@ -420,8 +393,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | phone | VARCHAR(255) | NOT NULL | AES256 암호화 전화번호 |
 | phone_hash | VARCHAR(64) | UNIQUE, NOT NULL | SHA-256 해시 (중복체크/검색용) |
 | profile_image_url | VARCHAR(500) | | S3 이미지 URL |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 > Stylist는 Admin과 별도 계정 체계 — bo-api에 Stylist 계정으로 로그인하여 담당 예약 조회 + 현장 결제 요청
 > 담당 매니저는 스타일리스트마다 고정 (예약할 때마다 정하지 않음). 지역별 운영은 매니저 소속 데이터로 표현 — 지역 테이블/소속 변경 이력은 확장 포인트
@@ -435,8 +406,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | available_at | DATETIME | NOT NULL | 예약 가능 일시 |
 | is_booked | TINYINT(1) | NOT NULL, DEFAULT 0 | 예약 여부 (동시성 제어 — @Version) |
 | version | BIGINT | NOT NULL, DEFAULT 0 | 낙관적 락 |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 ### reservation (예약)
 
@@ -454,8 +423,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | travel_fee | DECIMAL(15,2) | NOT NULL, DEFAULT 0 | 출장비 — 예약 시점 금액 (기본 20,000, VIP 1회 무료면 0), 현장 결제 때 옷값과 합산 (V8) |
 | started_at | DATETIME | nullable | 출장 시작 시각 — IN_PROGRESS 전환 시 (V6, styling_session에서 이동) |
 | completed_at | DATETIME | nullable | 현장 완료 시각 — COMPLETED 전환 시, 반납 지연 알림 기준 (V6) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 > PENDING 없음 — 고객이 가능 일정 선택 시 즉시 CONFIRMED (동기 트랜잭션)
 
@@ -469,8 +436,6 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | quantity | INT | NOT NULL | 가져간 수량 (V9) |
 | sold_qty | INT | NOT NULL, DEFAULT 0 | 현장 구매 수량 — 현장 결제 성공 시 (V9) |
 | returned_qty | INT | NOT NULL, DEFAULT 0 | 반납 확인 수량 — BO 반납 검수 시, 정상+불량 (V9) |
-| created_at | DATETIME | NOT NULL | |
-| updated_at | DATETIME | NOT NULL | |
 
 **유니크 제약:** `(reservation_id, option_id)`
 **CHECK 제약:** `quantity > 0`, `sold_qty + returned_qty <= quantity`
