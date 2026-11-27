@@ -1033,6 +1033,10 @@ public class Reservation extends BaseEntity {
     @Column(name = "stylist_id", nullable = false)
     private Long stylistId;
 
+    // 예약한 스타일리스트 일정 (묶음 밖 → ID 참조)
+    @Column(name = "stylist_schedule_id", nullable = false)
+    private Long stylistScheduleId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private ReservationStatus status;
