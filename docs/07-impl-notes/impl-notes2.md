@@ -2,8 +2,9 @@
 
 ## Context
 
-Entity 20종, Enum 9종 완료 상태. Repository/Service/Controller 전부 미구현.
-포트폴리오 핵심은 **재고 상태 흐름(AVAILABLE→RESERVED→SOLD)** + **InventoryLog 추적성** + **주문-결제-재고 오케스트레이터 패턴**.
+Entity 23종, Enum 11종 완료 상태 (V12 기준). Repository/Service/Controller 전부 미구현.
+포트폴리오 핵심은 **재고 상태 흐름(AVAILABLE→RESERVED→SOLD, SKU 수량 이동)** + **InventoryLog 추적성** + **주문-결제-재고 오케스트레이터 패턴**.
+재고는 SKU(상품+컬러+사이즈 = `product_option`)당 1행 + 상태별 수량 칸(available/reserved/in_transit/unsellable) — A-9, V9.
 1차(온라인 쇼핑) 완성 후 2차(O2O 출장) 순서.
 
 ---
@@ -29,7 +30,7 @@ external-mock/src/main/java/com/stylink/mock/
 ## Phase A — Claude 먼저 준비
 
 ### A-1. @Version 적용 대상 (Inventory, Order, StylistSchedule)
-- `Inventory`: 동시 주문/예약 시 같은 재고 중복 RESERVED 방지
+- `Inventory`: 동시 주문/예약 시 같은 SKU 초과 판매 방지 — @Version 대신 조건부 UPDATE(`WHERE available_qty >= n`)도 후보, InventoryService 구현 시 결정 (version 칸은 유지)
 - `Order`: 결제 API(PENDING→PAID)와 결제대기 만료 배치(PENDING→FAILED)가 같은 주문을 동시에 바꾸는 것 방지 (V4 추가)
 - `StylistSchedule`: 같은 일정 중복 예약 방지 (2차)
 - 나머지 Entity(Payment 등)에는 추가 안 함 — 한 사용자가 순차 처리하는 흐름이라 동시 변경 경로가 없음
@@ -41,9 +42,11 @@ external-mock/src/main/java/com/stylink/mock/
 | Repository | 주요 메서드 |
 |-----------|------------|
 | `MemberRepository` | `findByEmail`, `findByPhoneHash` |
-| `ProductRepository` | `findByCategoryId`, `findByStatus` |
-| `InventoryRepository` | `findByProductId`, `findByStatus` |
-| `InventoryLogRepository` | `findByInventoryId` |
+| `ProductRepository` | `findByCategoryId` |
+| `ProductOptionRepository` | `findByProductId` (상품의 SKU 목록) |
+| `ProductHistoryRepository` | `findByProductIdOrderByIdDesc` |
+| `InventoryRepository` | `findByOptionId` (SKU당 1행) |
+| `InventoryLogRepository` | `findByInventoryId`, `findByOrderId`, `findByReservationId` |
 | `OrderRepository` | `findByMemberId`, `findByStatus` |
 | `OrderItemRepository` | `findByOrderId` |
 | `PaymentRepository` | `findByOrderId` |
@@ -53,19 +56,23 @@ external-mock/src/main/java/com/stylink/mock/
 | `CartRepository` | `findByMemberId` |
 | `CartItemRepository` | `findByCartId` |
 | `WishlistRepository` | `findByMemberId` |
-| `StylistRepository` | `findByAvailableTrue` |
+| `StylistRepository` | `findByEmail` (로그인), `findByManagerId` |
+| `StylistScheduleRepository` | `findByStylistIdAndIsBookedFalse` (예약 가능 일정) |
 
 ### A-3. InventoryLog 동반 저장 패턴 확립
 재고 상태가 변경될 때마다 InventoryLog를 **반드시** 함께 저장하는 구조.
 모든 Service 구현의 기준이 되므로 Phase A에서 패턴을 먼저 정의.
 
 ```
-재고 상태 변경 시 InventoryLog 저장 항목:
-- inventoryId  (어떤 재고)
-- fromStatus   (이전 상태)
-- toStatus     (바뀐 상태)
-- changeReason (InventoryChangeReason Enum)
-- changedBy    (memberId 또는 시스템 식별자)
+재고 수량 이동 시 InventoryLog 저장 항목:
+- inventoryId    (어떤 재고 = SKU 1행)
+- previousStatus (이전 상태)
+- newStatus      (바뀐 상태)
+- quantity       (몇 개 옮겼는지, 1 이상)
+- reason         (InventoryChangeReason Enum — `결과_BY_원인`)
+- orderId        (1차 주문 원인일 때) / reservationId (2차 예약 원인일 때)
+- description    (필요 시 자유 텍스트)
+※ 누가 했는지는 공통 created_by(JPA Auditing)가 자동 기록 — 따로 넣지 않음
 ```
 
 면접 대응: "데이터 정합성이 깨졌을 때 어떻게 추적하나?" → 로그로 전 이력 추적 가능
@@ -77,15 +84,15 @@ external-mock/src/main/java/com/stylink/mock/
 ```
 // domain 모듈 (인터페이스)
 PgGateway           — charge(amount), cancel(paymentKey)
-DeliveryGateway     — requestDelivery(orderId), getStatus(trackingNo)
+DeliveryGateway     — requestDelivery(orderId), getStatus(trackingNumber)
 NotificationGateway — send(memberId, message)
 AuthGateway         — sendCode(phone), verify(phone, code)
 
 // external-mock 모듈 (구현체)
 MockPgGateway           — 성공/실패/취소 시나리오 시뮬레이션
-MockDeliveryGateway     — 상태 변경 시뮬레이션 (PREPARING→SHIPPING→DELIVERED)
+MockDeliveryGateway     — 상태 변경 시뮬레이션 (READY→IN_DELIVERY→DELIVERED)
 MockNotificationGateway — 이벤트 기반 로그 출력
-MockAuthGateway         — 전화번호 기반 인증 (USER → VERIFIED)
+MockAuthGateway         — 전화번호 기반 인증 (UNVERIFIED → VERIFIED)
 ```
 
 ---
@@ -107,38 +114,40 @@ MockAuthGateway         — 전화번호 기반 인증 (USER → VERIFIED)
 **왜 먼저?** 주문 전에 상품을 볼 수 있어야 함. 단순 조회 → 코딩 워밍업.
 
 - `ProductService` — 상품 목록(필터/정렬), 상품 상세, 카테고리 조회
-- `InventoryService.getStock()` — 재고 현황 조회만 (상태 전환 로직은 Step 3)
-- `ProductController` (fo-api)
+- `InventoryService.getStock()` — SKU별 재고 현황 조회만 (available_qty 등, 상태 전환 로직은 Step 3)
+- `ProductController` (fo-api) — 상품 상세에 옵션(SKU) 목록 + 구매 가능 수량 표시
 
 ---
 
 ### Step 3: InventoryService 핵심 ← 포트폴리오 핵심
-면접관이 가장 많이 물어볼 부분. 낙관적 락 + InventoryLog 동반 저장이 차별점.
+면접관이 가장 많이 물어볼 부분. 동시성 제어 + InventoryLog 동반 저장이 차별점.
 
 ```java
 /*
-// AVAILABLE → RESERVED
-void reserve(Long inventoryId, Long memberId)
-  try { 상태 변경 }
-  catch (OptimisticLockException e) { throw new BusinessException(INVENTORY_NOT_AVAILABLE) }
-  // 성공 시: InventoryLog(AVAILABLE→RESERVED, ORDER_CREATED, memberId) 저장
+// 기준: SKU(optionId) + 수량 — 재고 1행의 수량 칸 이동
+// 동시성: 조건부 UPDATE(WHERE available_qty >= n) vs @Version — 구현 시 결정 (둘 다 면접 포인트)
 
-// RESERVED → AVAILABLE (주문 취소 / 결제 실패 / 배치 만료)
-void release(Long inventoryId, Long memberId, InventoryChangeReason reason)
-  // InventoryLog(RESERVED→AVAILABLE, reason) 저장
-  // 외부 호출 가능 구조 유지 → 나중에 배치 스케줄러가 만료 건 bulk release 할 진입점
+// AVAILABLE → RESERVED (1차 주문 / 2차 예약)
+void reserve(Long optionId, int quantity, Long orderId 또는 reservationId)
+  // available_qty < quantity면 BusinessException(INVENTORY_NOT_AVAILABLE)
+  // InventoryLog(AVAILABLE→RESERVED, quantity, RESERVED_BY_ORDER / RESERVED_BY_RESERVATION)
+
+// RESERVED → AVAILABLE (주문 취소 / 결제 실패 / 배치 만료 / 예약 취소)
+void release(Long optionId, int quantity, InventoryChangeReason reason, ...)
+  // 배치의 만료 건 일괄 해제도 이 진입점 사용
 
 // RESERVED → SOLD (1차: 배송 시작 시)
-void sell(Long inventoryId)
-  // InventoryLog(RESERVED→SOLD, ORDER_SHIPPED) 저장
+void sell(Long optionId, int quantity, Long orderId)
+  // reserved_qty -n, InventoryLog(RESERVED→SOLD, SOLD_BY_ORDER)
 
 // 1차 반품 검수 (BO): SOLD → AVAILABLE(정상) / UNSELLABLE(불량)
-//   reason: RESTORED_BY_RETURN(반품 정상) / UNSELLABLE_BY_RETURN(반품 불량)
-//   "정상→AVAILABLE / 불량→UNSELLABLE" 부분은 2차 반납 확인과 공유 가능 (출발 상태·reason만 다름)
-//   메서드 이름/나누는 방식은 구현 시 결정 (사용자 담당)
+//   available_qty +n 또는 unsellable_qty +n
+//   reason: RESTORED_BY_RETURN / UNSELLABLE_BY_RETURN
+//   2차 반납 확인(IN_TRANSIT→)과 "정상/불량 분기"를 공유 가능 — 나누는 방식은 구현 시 결정 (사용자 담당)
+*/
 ```
 
-검증: 동시에 같은 재고에 reserve 2건 → 1건 성공, 1건 INVENTORY_NOT_AVAILABLE
+검증: 같은 SKU 재고 1개에 동시에 reserve 2건 → 1건 성공, 1건 INVENTORY_NOT_AVAILABLE / available_qty가 음수가 되지 않음
 
 ---
 
@@ -218,7 +227,8 @@ cancelOrder():
 
 ### Step 7: 부가 기능
 - `CartService` — 장바구니 담기/삭제/조회
-  - 추후 결정: 결제 만료(FAILED) 후 장바구니로 돌아왔을 때, 담긴 재고 한 벌(`cart_item.inventory_id`)이 이미 팔렸으면 화면 표시/재주문 처리 방법
+  - 장바구니는 SKU(`cart_item.option_id`) + 수량 — 같은 SKU를 다시 담으면 수량 증가 (UK cart_id + option_id)
+  - 추후 결정: 결제 만료(FAILED) 후 장바구니로 돌아왔을 때, 담긴 수량보다 SKU의 available_qty가 부족하면 화면 표시/재주문 처리 방법
 - `WishlistService` — 찜 추가/삭제/조회
 
 ---
@@ -232,7 +242,9 @@ cancelOrder():
 2. `ReservationService`:
    - 예약 생성 전: 출장지 우편번호 검증 (서울만 — 앞 두 자리 01~08, 아니면 예외)
    - 예약 생성 전: 찜 목록 중 고른 옷 개수 ≤ `member.grade.maxStylingItems` (일반 5 / VIP 10), 넘으면 예외
-   - 예약 생성 = 즉시 CONFIRMED: StylistSchedule BOOKED + 고른 상품마다 AVAILABLE 재고 1벌 `reserve()` + `ReservationItem` 저장
+   - 예약 생성 = 즉시 CONFIRMED: StylistSchedule BOOKED + 고른 옵션(SKU)마다 1벌 `reserve()` + `ReservationItem`(option_id, quantity 1) 저장
+     - 같은 SKU 중복 선택 불가 (`BusinessPolicy.FIELD_MAX_PER_SKU = 1`, UK reservation_id + option_id) — 같은 옷 추가 구매는 온라인 주문 안내
+     - 고객 요청 메모(`requestMemo`) 선택 입력
      - 출장비: VIP + `freeTravelUsed = false` → `travelFee = 0` + `freeTravelUsed = true` / 그 외 → `travelFee = BusinessPolicy.TRAVEL_FEE`(20,000)
      - 동시 무료 예약 2건 → `false → true`가 한 번만 성공하도록 (조건부 UPDATE 또는 락)
    - CONFIRMED → CANCELLED: `ReservationItem`으로 재고 찾아 `release()` (RESERVED→AVAILABLE)
@@ -245,11 +257,11 @@ cancelOrder():
 4. 현장 결제 (bo-api, Stylist 계정으로 호출) — 옛 `StylingSessionService` 역할 (V6에서 `styling_session` 삭제)
    - **출장 끝날 때 1회**: 고른 옷 전부 + 출장비를 FIELD 주문 1건으로 결제 (고객 결제 1번)
    - 현장 주문 생성 — 1차 `createOrder()`와 **별도 메서드** (재고를 새로 잡지 않음)
-     - 검증: 예약 IN_PROGRESS + 이 예약의 `ReservationItem`에 있는 옷 + 재고 IN_TRANSIT + `returnedAt IS NULL` + 이 예약에 PAID 현장 주문 없음
+     - 검증: 예약 IN_PROGRESS + 이 예약의 `ReservationItem`에 있는 옷 + 아직 팔리지도 반납되지도 않은 수량(`quantity - soldQty - returnedQty`) 이내 + 이 예약에 PAID 현장 주문 없음
      - Order(`orderType = FIELD`, `reservationId`, PENDING, 총액 = 옷 합계 + `reservation.travelFee`) + OrderItem + OrderHistory
      - 산 옷 없음 → 출장비만 (OrderItem 없음) / 출장비 0원 + 산 옷 없음 → 주문 안 만듦
    - 결제 → Payment 프로세스 (1차 `pay()` 저장 방식 동일)
-     - 성공: Order PAID(끝) + 재고 IN_TRANSIT → SOLD + 누적 구매금액 반영(옷 금액만, 출장비 제외) + 등급 재계산
+     - 성공: Order PAID(끝) + 재고 IN_TRANSIT → SOLD(in_transit_qty -1) + `ReservationItem.soldQty` +1 + 누적 구매금액 반영(옷 금액만, 출장비 제외) + 등급 재계산
      - 실패: Payment/Order FAILED + fail_code 저장, **재고는 IN_TRANSIT 그대로** (`release()` 금지)
      - 다시 결제하려면 현장 주문 새로 생성 (주문 1건 = 결제 1건)
    - 미구매 → 주문 만들지 않음, 상태 변경 없음 (IN_TRANSIT 유지, 반납 확인 대기)
@@ -257,14 +269,14 @@ cancelOrder():
    - 1차 결제대기 만료 배치는 `orderType = ONLINE`만 조회하도록 (Step 5-1)
    - 현장 판매 반품 불가 — 확장 포인트
 5. 반납 확인 (bo-api, 센터 직원이 실물 검수 후 호출):
-   - 대상: 예약 COMPLETED + 재고 IN_TRANSIT + `ReservationItem.returnedAt IS NULL` (가는 중인 재고는 거부)
-   - 정상 → IN_TRANSIT→AVAILABLE (reason: RESTORED_BY_RETURN_CHECK 반납 정상)
-   - 불량 → IN_TRANSIT→UNSELLABLE (reason: UNSELLABLE_BY_RETURN_CHECK 반납 불량)
-   - 공통: `ReservationItem.returnedAt` 기록
+   - 대상: 예약 COMPLETED + `ReservationItem` 미반납 수량(`quantity - soldQty - returnedQty`) > 0 (출장 중인 예약은 거부)
+   - 정상 → IN_TRANSIT→AVAILABLE (in_transit_qty -n, available_qty +n / reason: RESTORED_BY_RETURN_CHECK 반납 정상)
+   - 불량 → IN_TRANSIT→UNSELLABLE (in_transit_qty -n, unsellable_qty +n / reason: UNSELLABLE_BY_RETURN_CHECK 반납 불량)
+   - 공통: `ReservationItem.returnedQty` +n (CHECK: soldQty + returnedQty ≤ quantity)
    - 스타일리스트 계정으로는 호출 불가 — 옷을 가진 사람이 직접 반납 완료 처리하지 않음 (넘겨주는 사람 ≠ 확인하는 사람)
    - 입력값(정상/불량)은 1차 반품 검수 API와 같게
 6. batch: 반납 지연 알림
-   - `reservation.completedAt` 후 일정 시간(예: 24시간) 지나도 IN_TRANSIT + `returnedAt IS NULL`인 재고 → **해당 스타일리스트 + 담당 매니저**(`stylist.managerId`) 알림(Mock)
+   - `reservation.completedAt` 후 일정 시간(예: 24시간) 지나도 미반납 수량 > 0인 `ReservationItem` → **해당 스타일리스트 + 담당 매니저**(`stylist.managerId`) 알림(Mock)
    - 상태는 바꾸지 않음 (실물 확인은 사람이 해야 함)
    - 같은 옷이 매일 다시 잡혀 알림이 반복되는 것(중복 알림) 처리는 구현 시 결정
 7. 스타일리스트 등록/수정 (bo-api, MANAGER):

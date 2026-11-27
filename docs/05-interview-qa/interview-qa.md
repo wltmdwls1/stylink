@@ -137,14 +137,13 @@ ALL LAZY로 설정하고 필요한 경우에만 JPQL fetch join으로 명시적�
 
 ---
 
-**Q. 사이즈/컬러 옵션이 없는 이유는요?**
+**Q. 사이즈/컬러 옵션은 어떻게 관리하나요?**
 
-실무 쇼핑몰은 ProductVariant(SKU) 테이블로 옵션 조합별 재고를 관리하는 게 필수입니다.
-이 서비스의 핵심은 2차 O2O 출장 스타일링입니다.
-스타일리스트가 고객의 스펙 정보(키/몸무게/사이즈)와 찜 목록을 확인한 뒤 전문성을 바탕으로 상품을 직접 선별해서 출장을 나가는 개념입니다.
-사이즈/컬러를 시스템이 관리하는 것보다 스타일리스트의 판단에 맡기는 방식이 이 서비스에 더 적합하다고 판단했습니다.
-선호 스타일도 별도 컬럼으로 관리하지 않고 찜 목록에서 자연스럽게 파악할 수 있도록 설계했습니다.
-온라인 구매 기능 확장 시 ProductVariant 테이블 추가로 SKU 단위 재고 관리가 가능합니다.
+상품 + 컬러 + 사이즈 조합 하나를 SKU로 보고 `product_option` 테이블에 1행으로 둡니다.
+재고, 장바구니, 주문 상품, 2차 출장 예약 상품은 전부 상품이 아니라 이 옵션(SKU) ID를 기준으로 연결합니다.
+옷은 같은 상품이라도 "M 사이즈 블랙"이 품절이면 못 사기 때문에, 재고 단위가 SKU여야 실제 판매 가능 여부를 정확히 판단할 수 있습니다.
+처음에는 2차 스타일리스트가 직접 고르니 옵션 없이 가려고 했지만, 1차 온라인 주문에서는 고객이 사이즈를 직접 골라야 해서 SKU 단위로 바꿨습니다.
+선호 스타일은 별도 컬럼으로 관리하지 않고 찜 목록에서 파악합니다.
 
 ---
 
@@ -158,8 +157,10 @@ DB 컬럼은 nullable이지만 비즈니스 규칙은 Service에서 보장했습
 
 **Q. 재고를 상태 기반으로 관리한 이유는요?**
 
-단순 수량 감소는 동시 주문 시 초과 판매 위험이 있고, 재고가 어떤 상태인지 추적이 어렵습니다.
-AVAILABLE/RESERVED/IN_TRANSIT/SOLD 상태로 관리하면 선점→결제→판매 흐름이 명확하고, 2차 출장 서비스의 물리적 이동도 IN_TRANSIT으로 자연스럽게 표현할 수 있었습니다.
+재고 칸 하나(quantity)만 줄이면 "지금 결제 대기 중인 재고", "출장 나가 있는 재고", "불량 재고"가 구분되지 않습니다.
+그래서 SKU당 1행에 상태별 수량 칸(available / reserved / in_transit / unsellable)을 두고, 상태가 바뀌면 칸 사이로 수량을 옮깁니다.
+AVAILABLE(판매가능) → RESERVED(예약됨) → SOLD(판매완료) 흐름이 명확하고, 2차 출장의 물리적 이동은 IN_TRANSIT(이동중), 검수 불량은 UNSELLABLE(판매불가)로 표현합니다.
+SOLD는 재고에서 빠져나간 수량이라 칸을 두지 않고 InventoryLog와 주문 상품으로 추적합니다.
 
 ---
 
@@ -273,19 +274,20 @@ UNSELLABLE 이후의 세탁/수선/폐기와 분실 처리는 확장 포인트�
 
 ---
 
-**Q. 재고가 하나뿐이라고 가정하는데 실무에서는 수량이 있지 않나요?**
+**Q. 옷 한 벌마다 재고 행을 두지 않고 수량으로 관리한 이유는요?**
 
-quantity 컬럼이 있습니다.
-다만 이 서비스는 2차 O2O 출장 스타일링이 핵심으로, 스타일리스트가 상품을 직접 선별합니다.
-SKU(사이즈/컬러) 없이 단일 상품 단위로 재고를 관리하고, 수량은 AVAILABLE 상태에서 몇 개가 있는지를 의미합니다.
-온라인 확장 시 ProductVariant 테이블 추가로 SKU 단위 관리가 가능합니다.
+처음에는 옷 1벌 = 재고 1행 + 상태 칸으로 설계했습니다.
+그런데 옷 쇼핑몰은 인기 상품 하나에 컬러 × 사이즈별로 수천~수만 장이 있어 행이 폭증하고, "M 사이즈 몇 장 남았나?"도 매번 COUNT로 집계해야 합니다.
+같은 SKU 옷끼리는 구별할 필요가 없어서, SKU당 1행 + 상태별 수량 칸으로 바꿨습니다.
+"어느 주문 때문에 줄었나"는 InventoryLog에 수량과 주문/예약 ID를 남겨 추적합니다.
+고가 상품이나 RFID처럼 개별 추적이 필요해지면 그때 개별 재고 테이블을 추가하는 게 확장 포인트입니다.
 
 ---
 
 **Q. InventoryLog는 왜 있나요? Inventory 자체에서 이력을 알 수 없나요?**
 
 Inventory는 현재 상태만 가지고 있어서 "어떻게 이 상태가 됐는지"를 알 수 없습니다.
-InventoryLog가 from_status, to_status, reason, related_order_id를 기록해서
+InventoryLog가 previous_status, new_status, quantity, reason, order_id(1차) / reservation_id(2차)를 기록해서
 재고 이력 추적과 문제 발생 시 원인 파악이 가능합니다.
 append-only 구조라 BaseLogEntity를 적용했습니다.
 
@@ -294,7 +296,7 @@ append-only 구조라 BaseLogEntity를 적용했습니다.
 **Q. 반품 시 재고 복구는 어떻게 처리하나요?**
 
 택배 회수가 끝났다고 바로 재고를 되살리지 않고, 센터 직원이 BO에서 검수한 뒤 처리합니다 (1차).
-정상이면 SOLD → AVAILABLE, 불량이면 SOLD → UNSELLABLE로 바꾸고 InventoryLog에 사유(반품 정상/반품 불량)를 남깁니다.
+정상이면 SOLD → AVAILABLE(available_qty +n), 불량이면 SOLD → UNSELLABLE(unsellable_qty +n)로 바꾸고 InventoryLog에 사유(반품 정상/반품 불량)를 남깁니다.
 같은 시점에 주문 RETURNED와 PaymentService 환불이 함께 처리됩니다. 환불을 검수 뒤에 하는 이유는, 먼저 환불하면 불량일 때 되돌릴 수 없기 때문입니다.
 2차 출장 미구매 반납도 같은 방식(센터 직원 검수 → 정상/불량)이라 두 흐름의 기준을 맞췄습니다.
 회수 도착 후 검수 전 상태는 새 상태를 만들지 않고 "배송 RETURNED + 주문 RETURN_REQUESTED"로 판단합니다.
@@ -304,8 +306,9 @@ append-only 구조라 BaseLogEntity를 적용했습니다.
 **Q. 낙관적 락을 선택한 이유는요?**
 
 비관적 락(SELECT FOR UPDATE)은 DB 레벨에서 잠금을 걸어 성능 저하가 있습니다.
-재고 HOLD는 항상 충돌이 많은 상황이 아니라 낙관적 락이 적합합니다.
-@Version으로 충돌 시 OptimisticLockException을 발생시키고 실패 처리하는 방식으로 구현했습니다.
+주문 결제 vs 만료 배치, 스타일리스트 일정 중복 예약은 항상 충돌이 많은 상황이 아니라 낙관적 락이 적합합니다.
+@Version으로 충돌 시 OptimisticLockException을 발생시키고 실패 처리합니다.
+재고는 SKU 수량이라 인기 상품에 주문이 몰리면 충돌이 잦을 수 있어, @Version과 조건부 UPDATE(`WHERE available_qty >= n`) 중 구현 단계에서 비교해 결정합니다.
 
 ---
 
@@ -361,11 +364,10 @@ BaseLogEntity를 분리해서 append-only 의도를 명확히 표현했습니다
 
 ---
 
-**Q. product_history에 복합 인덱스를 건 이유는요?**
+**Q. product_history에 product_id 인덱스를 건 이유는요?**
 
-현재 유효한 상품 정보 조회 시 항상 WHERE product_id = ? AND is_current = true 조건을 함께 사용합니다.
-두 컬럼을 복합 인덱스로 묶으면 이 조회를 인덱스로 바로 처리할 수 있습니다.
-product_id를 앞에 둔 이유는 카디널리티가 높아 먼저 범위를 좁히는 게 효율적이기 때문입니다.
+이력 조회는 항상 "이 상품의 변경 이력"(WHERE product_id = ?)이라 product_id 인덱스를 걸었습니다.
+현재 값은 Product 테이블에 있으므로 is_current 같은 현재 여부 칸과 복합 인덱스는 필요 없습니다.
 
 ---
 
@@ -401,13 +403,12 @@ phone은 CS 처리나 알림 발송 시 복호화해서 원본 번호를 꺼내�
 
 ---
 
-**Q. OrderItem에 quantity 컬럼이 없는 이유는요?**
+**Q. OrderItem은 무엇을 기준으로 저장하나요?**
 
-이 서비스는 재고를 개별 단위로 관리합니다.
-Inventory 하나 = 물리적인 상품 하나이며, OrderItem 하나가 Inventory 하나와 1:1로 대응됩니다.
-수량이 2개면 OrderItem이 2개가 생기는 구조입니다.
-quantity를 두면 항상 1만 들어가는 의미 없는 컬럼이 됩니다.
-SKU 단위 재고 관리로 확장 시 ProductVariant 테이블 추가와 함께 quantity 도입이 가능합니다.
+OrderItem 1행 = 주문한 SKU 1개입니다. option_id(어떤 SKU) + quantity(몇 개)를 저장합니다.
+같은 옷 M 사이즈 2벌이면 OrderItem 1행에 quantity 2이고, 재고도 그 SKU의 available_qty에서 2만큼 reserved_qty로 옮깁니다.
+주문 시점 상품명·옵션명(예: "블랙 / M")·단가는 스냅샷으로 함께 저장합니다.
+2차 출장 현장 주문(FIELD)도 같은 구조를 씁니다. 다만 출장은 같은 SKU를 1벌만 가져가는 정책이라 quantity는 1입니다.
 
 ---
 
@@ -417,6 +418,7 @@ OrderItem은 append-only 구조로 주문 시점의 정보를 영구 보존하�
 product.name은 언제든 변경될 수 있어서, 상품명이 바뀐 후 주문 내역을 조회하면 당시 구매한 상품과 다른 이름이 표시될 수 있습니다.
 name에 주문 시점 상품명을 스냅샷으로 저장해서 상품 정보가 변경되어도 주문 당시 정보가 보존됩니다.
 이미지는 S3 경로가 바뀌면 스냅샷 의미가 없어지므로 제외했습니다.
+스냅샷은 주문 시점의 Product / ProductOption에서 가져옵니다 (ProductHistory는 변경 전 값을 쌓는 운영 이력이라 별개).
 
 ---
 

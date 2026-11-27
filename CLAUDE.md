@@ -35,7 +35,7 @@
 - 프로젝트명: **stylink** (style + link, 스타일을 연결해준다는 의미)
 - GitHub: https://github.com/wltmdwls1/stylink.git
 - 로컬(PC): `C:\dev\stylink`
-- 핵심 목표: 재고 상태(AVAILABLE/RESERVED/IN_TRANSIT/SOLD) 기반 O2O 커머스 백엔드
+- 핵심 목표: 재고 상태(AVAILABLE/RESERVED/IN_TRANSIT/SOLD/UNSELLABLE) 기반 O2O 커머스 백엔드 — SKU(상품+컬러+사이즈)당 1행 + 상태별 수량 칸
 
 ---
 
@@ -98,9 +98,9 @@ batch   ──┘         │
 | 시스템 | 처리 방식 |
 |--------|----------|
 | PG (Toss Payments) | 성공/실패/취소 시나리오 시뮬레이션 |
-| 배송 | 상태 변경 시뮬레이션 (준비중→배송중→완료) |
+| 배송 | 상태 변경 시뮬레이션 (READY 배송준비 → IN_DELIVERY 배송중 → DELIVERED 배송완료) |
 | 알림 | 이벤트 기반 로그 처리 |
-| 인증 | 전화번호 기반 Mock (USER → VERIFIED) |
+| 인증 | 전화번호 기반 Mock (UNVERIFIED → VERIFIED) |
 
 ---
 
@@ -143,7 +143,7 @@ batch   ──┘         │
 
 ### 사용자가 할 것
 - 핵심 비즈니스 로직 전부
-  - `InventoryService` (AVAILABLE / RESERVED / IN_TRANSIT / SOLD 흐름)
+  - `InventoryService` (AVAILABLE / RESERVED / IN_TRANSIT / SOLD / UNSELLABLE 흐름, SKU 수량 이동)
   - `OrderService` (주문 생성 → 결제 → 재고 연동, 오케스트레이터 패턴)
   - `ReservationService` (예약 → 예약확정 → 출장 → 현장 판매)
   - `PaymentService` (Mock 호출 + 결과 처리)
@@ -166,7 +166,7 @@ batch   ──┘         │
 ### Phase 2 — 구현 (현재 단계)
 - [x] 멀티모듈 프로젝트 셋팅 (build.gradle, 모듈 구조, Gradle Wrapper, Application 클래스)
 - [x] 공통 코드 (ApiResponse, ErrorCode, BusinessException, BaseEntity, BaseLogEntity, Auditing)
-- [x] JPA Entity 구현 (Enum 9종, Entity 20종)
+- [x] JPA Entity 구현 (Enum 11종, Entity 23종)
 - [x] DB 연결 확인 (MySQL, ${DB_PASSWORD} 환경변수 방식)
 - [x] DDL 작성 + 테이블 생성
 - [x] GlobalExceptionHandler (common 모듈, BusinessException/@Valid/404/405/500 처리)
@@ -216,7 +216,7 @@ batch   ──┘         │
 - [x] 인터뷰 Q&A + 설계 결정 근거 완료 (docs/05-interview-qa/)
 - [x] 멀티모듈 프로젝트 셋팅 완료 (6개 모듈, Gradle Wrapper, Application 클래스, application.yml)
 - [x] 공통 코드 완료 (ApiResponse, ErrorCode, BusinessException, BaseEntity, BaseLogEntity)
-- [x] JPA Entity 완료 (Enum 9종, Entity 20종)
+- [x] JPA Entity 완료 (Enum 11종, Entity 23종)
 - [x] DB 연결 확인 완료 (MySQL, ${DB_PASSWORD} 환경변수 방식)
 - [x] DDL 작성 + 테이블 생성 완료
 - [x] 인프라 셋업 완료 (GlobalExceptionHandler / Security / Swagger / JWT / Logback)
