@@ -31,7 +31,7 @@ public class Payment extends BaseEntity {
     @Column(name = "status", nullable = false, length = 30)
     private PaymentStatus status;
 
-    @Column(name = "amount", nullable = false, precision = 12, scale = 0)
+    @Column(name = "amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
     // PG사 거래 ID (Mock)

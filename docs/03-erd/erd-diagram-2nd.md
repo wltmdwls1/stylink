@@ -1,6 +1,6 @@
 # ERD 다이어그램 — 2차 (O2O 출장)
 
-> 실제 DB 스키마(Flyway V11) 기준, 테이블별 칸 전부 표시
+> 실제 DB 스키마(Flyway V12) 기준, 테이블별 칸 전부 표시
 > **공통 Audit 칸은 생략**: 일반 테이블은 작성자/작성일자/수정자/수정일자, 이력 테이블은 작성자/작성일자 ([erd.md](erd.md) "공통 Audit 필드" 참고)
 > 칸 상세(제약조건, 설명)는 [erd.md](erd.md) 테이블 표 참고
 > 테이블이 바뀌면 **이 그림과 erd.md 표를 같이 수정** (V 파일 추가할 때 함께)
@@ -56,7 +56,7 @@ erDiagram
         varchar status
         varchar auth_status
         varchar grade "옷 일반 5 / VIP 10벌"
-        bigint total_purchase_amount
+        decimal total_purchase_amount
         tinyint free_travel_used "VIP 무료 출장 사용"
     }
     reservation {
@@ -69,7 +69,7 @@ erDiagram
         varchar zip_code "서울 01~08"
         varchar address
         varchar request_memo "고객 요청"
-        bigint travel_fee "예약 시점 출장비"
+        decimal travel_fee "예약 시점 출장비"
         datetime started_at "출장 시작"
         datetime completed_at "반납 지연 기준"
     }
@@ -103,7 +103,7 @@ erDiagram
         varchar order_type "FIELD"
         bigint reservation_id FK
         varchar status "PENDING / PAID / FAILED"
-        bigint total_amount "옷값 + 출장비"
+        decimal total_amount "옷값 + 출장비"
         bigint version "낙관적 락"
     }
 ```

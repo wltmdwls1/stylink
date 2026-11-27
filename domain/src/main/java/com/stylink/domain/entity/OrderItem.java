@@ -6,6 +6,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
+
 /**
  * 주문 상품 (append-only — 생성 후 변경 없음, 1차 ONLINE / 2차 FIELD 공통)
  * 주문 시점의 상품명·옵션·단가를 스냅샷으로 저장
@@ -38,8 +40,8 @@ public class OrderItem extends BaseLogEntity {
     private String optionName;
 
     // 주문 시점 단가 스냅샷
-    @Column(name = "price", nullable = false)
-    private Long price;
+    @Column(name = "price", nullable = false, precision = 15, scale = 2)
+    private BigDecimal price;
 
     @Column(name = "quantity", nullable = false)
     private int quantity;

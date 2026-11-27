@@ -1,6 +1,6 @@
 # ERD 다이어그램 — 1차 (온라인)
 
-> 실제 DB 스키마(Flyway V11) 기준, 테이블별 칸 전부 표시
+> 실제 DB 스키마(Flyway V12) 기준, 테이블별 칸 전부 표시
 > **공통 Audit 칸은 생략**: 일반 테이블은 작성자/작성일자/수정자/수정일자, 이력 테이블은 작성자/작성일자 ([erd.md](erd.md) "공통 Audit 필드" 참고)
 > 칸 상세(제약조건, 설명)는 [erd.md](erd.md) 테이블 표 참고
 > 테이블이 바뀌면 **이 그림과 erd.md 표를 같이 수정** (V 파일 추가할 때 함께)
@@ -42,7 +42,7 @@ erDiagram
         varchar status "ACTIVE / WITHDRAWN"
         varchar auth_status "UNVERIFIED / VERIFIED"
         varchar grade "NORMAL / VIP"
-        bigint total_purchase_amount "누적 구매금액"
+        decimal total_purchase_amount "누적 구매금액"
         tinyint free_travel_used "VIP 무료 출장 사용 (2차)"
     }
     member_profile {
@@ -62,7 +62,7 @@ erDiagram
         bigint id PK
         bigint category_id FK
         varchar name
-        bigint price
+        decimal price
         text description
         varchar image_url "S3"
     }
@@ -70,7 +70,7 @@ erDiagram
         bigint id PK
         bigint product_id FK
         varchar name "변경 전 값"
-        bigint price "변경 전 값"
+        decimal price "변경 전 값"
         text description "변경 전 값"
         varchar image_url "변경 전 값"
     }
@@ -122,7 +122,7 @@ erDiagram
         varchar order_type "ONLINE / FIELD"
         bigint reservation_id FK "FIELD만 (2차)"
         varchar status
-        bigint total_amount
+        decimal total_amount
         bigint version "낙관적 락"
     }
     order_item {
@@ -131,7 +131,7 @@ erDiagram
         bigint option_id FK
         varchar name "상품명 스냅샷"
         varchar option_name "옵션 스냅샷"
-        bigint price "단가 스냅샷"
+        decimal price "단가 스냅샷"
         int quantity
     }
     order_history {
@@ -143,7 +143,7 @@ erDiagram
         bigint id PK
         bigint order_id FK,UK
         varchar status
-        bigint amount
+        decimal amount
         varchar pg_transaction_id
         varchar fail_code
         varchar fail_message
