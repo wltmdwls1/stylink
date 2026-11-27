@@ -228,6 +228,9 @@ CANCELLED
 - 관리자(MANAGER)가 부득이한 사유로 취소 시 → CONFIRMED → CANCELLED + 알림(Mock)
 - **들고 가는 옷 개수 상한**: 일반회원 5벌 / VIP 10벌 (`MemberGrade.maxStylingItems`) — 예약 시 찜 목록 중 선택, 초과하면 거절
   - RESERVED 동안 온라인에서 못 파므로 너무 많이 묶이지 않게 제한
+  - **같은 SKU(상품+컬러+사이즈)는 1벌만** (`BusinessPolicy.FIELD_MAX_PER_SKU`) — 입어보고 고르는 서비스라 같은 옷 여러 벌 불필요
+  - 같은 옷 추가 구매는 "온라인으로 주문해 주세요" 안내 — 온라인 주문 연결은 확장 포인트
+- **고객 요청 메모**: 예약 시 선택 입력 → `reservation.request_memo` (스타일리스트에게 전달, 찜에는 메모 없음)
 - **출장비 (현장 후불)**: 기본 20,000원 (`BusinessPolicy.TRAVEL_FEE`), 예약 시점 금액을 `reservation.travel_fee`에 저장
   - 예약 시 결제 없음 (즉시 CONFIRMED 유지) → 예약 취소 시 환불할 것도 없음
   - 출장 끝날 때 옷값과 합쳐 현장 결제 1회 (주문 섹션 FIELD 흐름 참고)

@@ -458,28 +458,22 @@ public class ProductOption extends BaseEntity {
 @Entity
 @Table(name = "wishlist",
     uniqueConstraints = @UniqueConstraint(columnNames = {"member_id", "product_id"}))
-public class Wishlist extends BaseEntity {
+public class Wishlist extends BaseLogEntity {   // INSERT/DELETE 전용
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "member_id", nullable = false)
-    private Member member;
+    @Column(name = "member_id", nullable = false)
+    private Long memberId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
-
-    @Column
-    private Integer quantity;              // nullable — 2차 예약 시 활성화
-
-    @Column(length = 255)
-    private String memo;                   // nullable — 2차 예약 시 활성화
+    @Column(name = "product_id", nullable = false)
+    private Long productId;
 }
 ```
 
-**특이사항:** `quantity`, `memo` → 1차(온라인)에서는 null / 2차 예약 확정 시 입력
+**특이사항:**
+- 찜은 "고객 + 상품" 관심 목록만 — 수량/메모 없음
+- 사이즈/컬러와 몇 벌은 2차 예약 시 ReservationItem, 스타일리스트 요청 메모는 `Reservation.requestMemo`(V11)
 
 ---
 

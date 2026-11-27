@@ -34,6 +34,13 @@ public final class BusinessPolicy {
     /** VIP 무료 출장 취소 시 무료 기회 복구 기준 (시간) — 출장 이 시간 전까지 고객 취소면 복구, 이내면 소진 */
     public static final int FREE_TRAVEL_RESTORE_HOURS = 24;
 
+    /**
+     * 출장 시 같은 SKU(상품+컬러+사이즈) 최대 벌수 — 입어보고 고르는 서비스라 같은 옷은 1벌만
+     * 같은 옷 추가 구매는 온라인 주문으로 안내 (온라인 주문 연결은 확장 포인트)
+     * 총 벌수 상한(일반 5 / VIP 10)은 MemberGrade.maxStylingItems
+     */
+    public static final int FIELD_MAX_PER_SKU = 1;
+
     /** 반납 지연 알림 기준 (시간) — 예약 COMPLETED 후 이 시간이 지나도 반납 확인 안 된 재고 → 스타일리스트 + 담당 매니저 알림 */
     public static final int RETURN_DELAY_ALERT_HOURS = 24;
 }
