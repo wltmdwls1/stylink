@@ -36,28 +36,42 @@ external-mock/src/main/java/com/stylink/mock/
 - 나머지 Entity(Payment 등)에는 추가 안 함 — 한 사용자가 순차 처리하는 흐름이라 동시 변경 경로가 없음
 - 면접 대응: "왜 이 세 개만인가?" → 동시에 바꾸는 경로가 실제로 있는 곳에만 적용
 
-### A-2. Repository 인터페이스 일괄 생성
-`domain/repository/` 아래 각 Entity별 JpaRepository 생성. 비즈니스에서 필요한 쿼리 메서드 시그니처 포함.
+### A-2. Repository 인터페이스 일괄 생성 ✅
+`domain/repository/` 아래 Entity 23개 → `JpaRepository<Entity, Long>` 23개. **메서드 이름 쿼리(단순 조회)만** 포함.
 
-| Repository | 주요 메서드 |
-|-----------|------------|
-| `MemberRepository` | `findByEmail`, `findByPhoneHash` |
-| `ProductRepository` | `findByCategoryId` |
-| `ProductOptionRepository` | `findByProductId` (상품의 SKU 목록) |
-| `ProductHistoryRepository` | `findByProductIdOrderByIdDesc` |
-| `InventoryRepository` | `findByOptionId` (SKU당 1행) |
-| `InventoryLogRepository` | `findByInventoryId`, `findByOrderId`, `findByReservationId` |
-| `OrderRepository` | `findByMemberId`, `findByStatus` |
-| `OrderItemRepository` | `findByOrderId` |
-| `PaymentRepository` | `findByOrderId` |
-| `DeliveryRepository` | `findByOrderId` |
-| `ReservationRepository` | `findByMemberId`, `findByStatus` |
-| `ReservationItemRepository` | `findByReservationId` (2차) |
-| `CartRepository` | `findByMemberId` |
-| `CartItemRepository` | `findByCartId` |
-| `WishlistRepository` | `findByMemberId` |
-| `StylistRepository` | `findByEmail` (로그인), `findByManagerId` |
-| `StylistScheduleRepository` | `findByStylistIdAndIsBookedFalse` (예약 가능 일정) |
+| 구분 | Repository | 주요 메서드 |
+|------|-----------|------------|
+| 회원 | `MemberRepository` | `findByEmail`, `findByPhoneHash`, `existsByEmail`, `existsByPhoneHash` |
+| | `MemberProfileRepository` | `findByMemberId` |
+| | `AdminRepository` | `findByEmail` (BO 로그인) |
+| 상품 | `CategoryRepository` | `findByParentId` |
+| | `ProductRepository` | `findByCategoryId` |
+| | `ProductOptionRepository` | `findByProductId` (상품의 SKU 목록) |
+| | `ProductHistoryRepository` | `findByProductIdOrderByIdDesc` |
+| 재고 | `InventoryRepository` | `findByOptionId` (SKU당 1행) |
+| | `InventoryLogRepository` | `findByInventoryIdOrderByIdDesc`, `findByOrderId`, `findByReservationId` |
+| 찜/장바구니 | `WishlistRepository` | `findByMemberId`, `existsByMemberIdAndProductId`, `deleteByMemberIdAndProductId` |
+| | `CartRepository` | `findByMemberId` |
+| | `CartItemRepository` | `findByCartId`, `findByCartIdAndOptionId` (같은 SKU면 수량만 +) |
+| 주문 | `OrderRepository` | `findByOrderNumber`, `findByMemberIdOrderByIdDesc` |
+| | `OrderItemRepository` | `findByOrderId` |
+| | `OrderHistoryRepository` | `findByOrderIdOrderByIdAsc` |
+| | `PaymentRepository` | `findByOrderId` (Optional — order_id UNIQUE) |
+| | `DeliveryRepository` | `findByOrderId`, `findByTrackingNumber` |
+| 예약 (2차) | `ReservationRepository` | `findByMemberIdOrderByIdDesc`, `findByStylistId` |
+| | `ReservationItemRepository` | `findByReservationId` |
+| | `StylistRepository` | `findByEmail` (로그인), `findByManagerId` |
+| | `StylistScheduleRepository` | `findByStylistIdAndIsBookedFalse` (예약 가능 일정, 필드명 `isBooked`) |
+| 연동 로그 | `OutboundApiLogRepository` | `findByOrderId` |
+| | `InboundApiLogRepository` | `findByOrderId` |
+
+**사용자 몫 (`@Query` 연습 대상 — 해당 Step에서 추가):**
+- 재고 조건부 UPDATE (`WHERE available_qty >= :n`) — 동시성 방식 결정과 함께
+- fetch join 조회 (주문+주문상품, 예약+예약상품) — N+1 제어
+- 배치 대상 조회 — 1차: 결제대기 15분 만료, 배송완료 7일 구매확정 / 2차: 반납 지연
+- 상태별 목록(`findByStatus`)은 BO 화면에서 페이징·조건이 붙을 때 추가 (동적 조건이면 QueryDSL 검토)
+
+**같이 고친 것:** `Reservation.stylistScheduleId` 누락 (DB `stylist_schedule_id` NOT NULL인데 Entity에 없었음 — validate는 "DB에만 있는 칸"을 검사하지 않음)
 
 ### A-3. InventoryLog 동반 저장 패턴 확립
 재고 상태가 변경될 때마다 InventoryLog를 **반드시** 함께 저장하는 구조.
