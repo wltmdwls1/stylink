@@ -2,7 +2,7 @@
 
 ## Context
 
-Entity 23종, Enum 11종 완료 상태 (V12 기준). Repository/Service/Controller 전부 미구현.
+Entity 23종, Enum 11종 완료 상태 (V12 기준). Repository 23개 완료, Service/Controller 미구현.
 포트폴리오 핵심은 **재고 상태 흐름(AVAILABLE→RESERVED→SOLD, SKU 수량 이동)** + **InventoryLog 추적성** + **주문-결제-재고 오케스트레이터 패턴**.
 재고는 SKU(상품+컬러+사이즈 = `product_option`)당 1행 + 상태별 수량 칸(available/reserved/in_transit/unsellable) — A-9, V9.
 1차(온라인 쇼핑) 완성 후 2차(O2O 출장) 순서.
