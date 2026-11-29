@@ -76,12 +76,13 @@ $b = New-Object byte[] 48; $r = [System.Security.Cryptography.RandomNumberGenera
 ```
 Creating Schema History table `stylink`.`flyway_schema_history`
 Migrating schema `stylink` to version "1 - init schema"
-Successfully applied 1 migration
+... (V2 ~ V12 순서대로)
+Successfully applied 12 migrations
 Started FoApiApplication
 ```
 
 - `stylink` DB가 없으면 자동 생성 (`createDatabaseIfNotExist=true`)
-- 테이블 22개 자동 생성 (Flyway `V1__init_schema.sql`)
+- 테이블 23개 + `flyway_schema_history` 자동 생성 (Flyway V1~V12)
 - Swagger: http://localhost:8080/swagger-ui/index.html
 - bo-api(8090), batch는 필요 시 실행
 

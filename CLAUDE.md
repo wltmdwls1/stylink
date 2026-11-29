@@ -86,11 +86,11 @@ stylink/
 ### 모듈 의존성
 ```
 fo-api  ──┐
-bo-api  ──┼──▶  domain  ──▶  common
-batch   ──┘         │
-                    ▼
-            external-mock
+bo-api  ──┼──▶  external-mock  ──▶  domain  ──▶  common
+batch   ──┘
 ```
+- fo-api / bo-api / batch는 domain·common에도 직접 의존 (build.gradle 기준)
+- domain은 external-mock을 모름 → 외부 연동 인터페이스 호출은 api/batch 쪽 서비스에서
 
 ---
 
@@ -177,6 +177,8 @@ batch   ──┘         │
 - [x] 서버 정상 기동 및 동작 확인 완료
 - [x] Flyway 도입 (스키마 버전 관리 — `domain/src/main/resources/db/migration/`, V1=초기 DDL, 변경은 새 V 파일로만 / 기존 파일 수정 금지)
 - [x] 멀티 PC 개발 환경 구성 (로컬 DB + Flyway 동기화, `docs/setup-guide.md`, Claude 메모리 private 레포)
+- [x] Repository 23개 (Spring Data JPA) + JpaConfig 스캔 설정 (@EntityScan / @EnableJpaRepositories)
+- [x] 테스트 실행 설정 (useJUnitPlatform + 테스트용 Lombok)
 - [ ] 핵심 비즈니스 로직 구현 (사용자 담당) ← **다음 할 일**
 - [ ] external-mock 구현체 (비즈니스 로직 구현 시 병행)
 - [ ] API 명세서 (Swagger 병행)
@@ -203,7 +205,7 @@ batch   ──┘         │
 ## 개발 규칙 (코딩 시 반드시 준수)
 - **Enum + 한글 설명** 패턴으로 모든 상태값 관리 (`private final String description`)
 - **1차(온라인)** 와 **2차(출장)** 를 코드/주석에서 항상 명확히 구분
-- 재고 HOLD 시 **동시성 제어** 필수 (중복 HOLD / 초과 판매 방지)
+- 재고 RESERVE(예약) 시 **동시성 제어** 필수 (중복 예약 / 초과 판매 방지)
 - **금액은 BigDecimal + DECIMAL(15,2)** — double/float 금지, 생성은 문자열 또는 `valueOf`
 - **금액 비교는 `compareTo`** — equals는 scale까지 비교 (10000 ≠ 10000.00), 테스트는 `isEqualByComparingTo`
 - 나눗셈/비율 계산 후 `BusinessPolicy.MONEY_SCALE` / `MONEY_ROUNDING` 적용 (원 단위 확정)
@@ -229,4 +231,5 @@ batch   ──┘         │
 - [x] 인프라 셋업 완료 (GlobalExceptionHandler / Security / Swagger / JWT / Logback)
 - [x] 서버 정상 기동 및 동작 확인 완료
 - [x] Flyway 도입 + 멀티 PC 개발 환경 구성 완료 (`docs/setup-guide.md`)
+- [x] Repository 23개 + JpaConfig 스캔 설정 + JUnit 5 실행 설정 완료
 - [ ] 핵심 비즈니스 로직 구현 ← **다음 할 일**
