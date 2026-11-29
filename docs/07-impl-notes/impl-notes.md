@@ -219,18 +219,21 @@ Inventory 상태 변경 시 반드시 InventoryLog도 함께 기록할 것.
 
 ```java
 /*
-inventory.reserve();
-inventoryLogRepository.save(new InventoryLog(
-    inventory.getId(),
-    InventoryStatus.AVAILABLE,
-    InventoryStatus.RESERVED,
-    InventoryChangeReason.RESERVED_BY_ORDER,
-    "주문번호: " + order.getOrderNumber()  // description
-));*/
+// 1차 주문 예약 — 이전/바뀐 상태(AVAILABLE→RESERVED)는 reason에서 자동으로 채워짐
+inventory.reserve(quantity);   // 수량 이동 메서드 이름/방식은 InventoryService 구현 시 결정
+inventoryLogRepository.save(
+    InventoryLog.ofOrder(inventory.getId(), InventoryChangeReason.RESERVED_BY_ORDER, quantity, order.getId())
+);
+
+// 2차 반납 불량 — 불량 사유는 description
+InventoryLog.ofReservation(inventory.getId(), InventoryChangeReason.UNSELLABLE_BY_RETURN_CHECK, 1,
+    reservation.getId(), "얼룩");
+*/
 ```
 
 - InventoryService 내부에서 상태 변경과 로그 기록을 항상 함께 처리
-- description은 선택이지만 주문번호/예약번호 등 맥락 정보 넣으면 추적에 유리
+- 원인 주문/예약은 orderId / reservationId 칸에 남김 (description에 주문번호 넣지 않음) — 팩토리 목록은 impl-notes2 A-3
+- description은 불량 사유 등 추가 맥락만
 
 ---
 

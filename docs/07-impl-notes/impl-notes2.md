@@ -2,7 +2,7 @@
 
 ## Context
 
-Entity 23종, Enum 11종 완료 상태 (V12 기준). Repository 23개 완료, Service/Controller 미구현.
+Entity 23종, Enum 12종 완료 상태 (V14 기준). Repository 23개 완료, Service/Controller 미구현.
 포트폴리오 핵심은 **재고 상태 흐름(AVAILABLE→RESERVED→SOLD, SKU 수량 이동)** + **InventoryLog 추적성** + **주문-결제-재고 오케스트레이터 패턴**.
 재고는 SKU(상품+컬러+사이즈 = `product_option`)당 1행 + 상태별 수량 칸(available/reserved/in_transit/unsellable) — A-9, V9.
 1차(온라인 쇼핑) 완성 후 2차(O2O 출장) 순서.
@@ -29,7 +29,8 @@ external-mock/src/main/java/com/stylink/mock/
 
 ## Phase A — Claude 먼저 준비
 
-### A-1. @Version 적용 대상 (Inventory, Order, StylistSchedule)
+### A-1. @Version 적용 대상 (Inventory, Order, StylistSchedule) ✅
+- 확인 완료(2026-11-30): 세 Entity 모두 `@Version Long version` + DB `version BIGINT DEFAULT 0`, version setter/builder 없음
 - `Inventory`: 동시 주문/예약 시 같은 SKU 초과 판매 방지 — @Version 대신 조건부 UPDATE(`WHERE available_qty >= n`)도 후보, InventoryService 구현 시 결정 (version 칸은 유지)
 - `Order`: 결제 API(PENDING→PAID)와 결제대기 만료 배치(PENDING→FAILED)가 같은 주문을 동시에 바꾸는 것 방지 (V4 추가)
 - `StylistSchedule`: 같은 일정 중복 예약 방지 (2차)
@@ -81,23 +82,32 @@ external-mock/src/main/java/com/stylink/mock/
   → Enum 필드 13개에 `@JdbcTypeCode(SqlTypes.VARCHAR)` 추가 (DB는 VARCHAR 유지 — DB ENUM은 값 추가마다 ALTER 필요)
 - 검증: 임시 DB에 V1~V12 적용 후 컨텍스트 기동 → Entity 23 / Repository 23 / validate 통과, DB 칸 ↔ Entity 칸 양방향 누락 0
 
-### A-3. InventoryLog 동반 저장 패턴 확립
+### A-3. InventoryLog 동반 저장 패턴 확립 ✅
 재고 상태가 변경될 때마다 InventoryLog를 **반드시** 함께 저장하는 구조.
 모든 Service 구현의 기준이 되므로 Phase A에서 패턴을 먼저 정의.
 
-```
-재고 수량 이동 시 InventoryLog 저장 항목:
-- inventoryId    (어떤 재고 = SKU 1행)
-- previousStatus (이전 상태)
-- newStatus      (바뀐 상태)
-- quantity       (몇 개 옮겼는지, 1 이상)
-- reason         (InventoryChangeReason Enum — `결과_BY_원인`)
-- orderId        (1차 주문 원인일 때) / reservationId (2차 예약 원인일 때)
-- description    (필요 시 자유 텍스트)
-※ 누가 했는지는 공통 created_by(JPA Auditing)가 자동 기록 — 따로 넣지 않음
-```
+**1) reason이 상태 이동을 가짐** — `InventoryChangeReason(description, from, to)`
+- reason마다 상태 이동이 하나로 정해져 있음 (예: `RESERVED_BY_ORDER` = AVAILABLE→RESERVED)
+- InventoryLog는 previous/new_status를 reason에서 꺼내 채움 → reason과 상태가 어긋난 로그가 생길 수 없음
+- 입고 `STOCKED_BY_ADMIN`은 이전 상태 없음(null → AVAILABLE) — V13에서 `previous_status` NULL 허용
 
-면접 대응: "데이터 정합성이 깨졌을 때 어떻게 추적하나?" → 로그로 전 이력 추적 가능
+**2) 원인별 정적 팩토리로만 생성** (생성자는 private)
+```java
+InventoryLog.ofOrder(inventoryId, reason, quantity, orderId)                  // 1차 주문/해제/판매/반품 검수
+InventoryLog.ofOrder(inventoryId, reason, quantity, orderId, description)     //   + 반품 불량 사유 등
+InventoryLog.ofReservation(inventoryId, reason, quantity, reservationId)      // 2차 예약/취소/출장 시작/반납 검수
+InventoryLog.ofReservation(inventoryId, reason, quantity, reservationId, description)
+InventoryLog.ofFieldSale(inventoryId, quantity, orderId, reservationId)       // 2차 현장 판매 (IN_TRANSIT→SOLD)
+InventoryLog.ofStockIn(inventoryId, quantity, description)                    // 1차 BO 입고
+```
+- 인자 8개짜리 `of()` 하나 대신 원인별로 나눔 — Long 인자 순서를 바꿔 넣는 실수 방지
+- 검증(어기면 `IllegalArgumentException` = 코드 버그): quantity ≥ 1, inventoryId/원인 ID 필수, 팩토리에 맞지 않는 reason 거부 (예: `ofOrder`에 `RESERVED_BY_RESERVATION`)
+- 누가 했는지는 공통 created_by(JPA Auditing)가 자동 기록 — 따로 넣지 않음
+
+**3) "재고 변경 = 로그 저장"을 어디서 보장할지는 사용자 결정 (Step 3 InventoryService)**
+- 힌트: Inventory 도메인 메서드가 InventoryLog를 돌려주게 하기 / Service의 private 메서드 한 곳으로 모으기
+
+면접 대응: "데이터 정합성이 깨졌을 때 어떻게 추적하나?" → 로그로 전 이력 추적 가능 / "로그가 잘못 쌓이는 건 어떻게 막나?" → reason이 상태 이동을 결정, 팩토리에서 검증
 
 ### A-4. external-mock 인터페이스 + 구현체 (DIP 적용)
 인터페이스는 `domain` 모듈, 구현체는 `external-mock` 모듈.
@@ -132,10 +142,30 @@ MockAuthGateway         — 전화번호 기반 인증 (UNVERIFIED → VERIFIED)
 
 ---
 
+### Step 2-0: BO 상품/재고 등록 (1차, bo-api) — 2026-11-30 추가
+**왜 먼저?** 조회(Step 2)할 상품·재고를 넣는 방법이 없었음. 1차/2차 공통 데이터.
+
+- 관리자 로그인 (bo-api) — `AdminRepository.findByEmail`, JWT 발급 (fo-api 회원 로그인과 별도)
+  - 첫 관리자 계정 만드는 방법은 이때 결정 (비밀번호 해시를 Flyway 파일에 넣지 않기 — 예: local 프로필 초기화)
+- 권한: 상품/재고 등록·수정은 SUPER_ADMIN, MANAGER 둘 다 가능
+- 카테고리: Flyway 기초 데이터(V14: 아우터/상의/하의/원피스) — 관리 API 없음
+- `ProductService`(BO 쪽)
+  - 상품 등록 — 이름/가격/설명/이미지 URL/카테고리 (이미지는 URL 문자열만, S3 업로드는 추후)
+  - 옵션(SKU) 추가 — 컬러+사이즈, 추가 시 Inventory 1행(수량 0)도 함께 생성
+  - 상품 수정 — **변경 전 값을 ProductHistory에 INSERT 후 Product UPDATE** (이력 추적 포인트)
+  - 판매중지/재개 — `ProductStatus` ON_SALE ↔ STOPPED (V13). 이미 들어온 주문·예약은 그대로 진행
+- `InventoryService.stockIn()` — 입고: available_qty += n + `InventoryLog.ofStockIn` (null → AVAILABLE)
+  - 수량 감소(분실·폐기 등 재고 조정)는 확장 포인트
+- `AdminProductController` (bo-api)
+
+검증: 관리자 로그인 → 상품 등록 → 옵션 추가 → 입고 → 가격 수정 시 ProductHistory 1행 → 판매중지 시 fo-api 목록에서 사라짐
+
+---
+
 ### Step 2: 상품/재고 조회
 **왜 먼저?** 주문 전에 상품을 볼 수 있어야 함. 단순 조회 → 코딩 워밍업.
 
-- `ProductService` — 상품 목록(필터/정렬), 상품 상세, 카테고리 조회
+- `ProductService` — 상품 목록(필터/정렬), 상품 상세, 카테고리 조회 — **ON_SALE만** (판매중지 상품은 404 또는 목록 제외)
 - `InventoryService.getStock()` — SKU별 재고 현황 조회만 (available_qty 등, 상태 전환 로직은 Step 3)
 - `ProductController` (fo-api) — 상품 상세에 옵션(SKU) 목록 + 구매 가능 수량 표시
 
