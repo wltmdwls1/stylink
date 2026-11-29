@@ -154,10 +154,12 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | name | VARCHAR(100) | NOT NULL | 상품명 (현재) |
 | price | DECIMAL(15,2) | NOT NULL | 가격 (현재) |
 | description | TEXT | | 상품 설명 (현재) |
-| image_url | VARCHAR(500) | | 대표 이미지 (현재, S3 URL) |
+| image_url | VARCHAR(500) | | 대표 이미지 (현재, URL 문자열 — S3 업로드는 추후) |
+| status | VARCHAR(20) | NOT NULL, DEFAULT 'ON_SALE' | 판매 상태 (ProductStatus: ON_SALE 판매중 / STOPPED 판매중지) (V13) |
 
 > 현재 상품 정보(name, price 등)를 직접 보유
 > 변경 시 변경 전 값을 product_history에 INSERT 후 product UPDATE
+> 품절은 status가 아니라 옵션별 재고 수량(available_qty)으로 판단 — fo-api는 ON_SALE만 노출/주문
 
 ---
 
@@ -303,7 +305,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 |--------|------|----------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 이력 ID |
 | inventory_id | BIGINT | FK → inventory.id, NOT NULL | 재고 ID |
-| previous_status | VARCHAR(20) | NOT NULL | 어느 칸에서 (InventoryStatus) |
+| previous_status | VARCHAR(20) | nullable | 어느 칸에서 (InventoryStatus) — 입고(STOCKED_BY_ADMIN)만 NULL (V13) |
 | new_status | VARCHAR(20) | NOT NULL | 어느 칸으로 (InventoryStatus) |
 | quantity | INT | NOT NULL, CHECK > 0 | 옮겨진 수량 (V9) |
 | reason | VARCHAR(30) | NOT NULL | 이벤트 타입 Enum (InventoryChangeReason) |
@@ -311,7 +313,8 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | reservation_id | BIGINT | nullable, FK 없음 | 원인 예약 — 2차 (V9) |
 | description | VARCHAR(255) | | 추가 맥락 (불량 사유 등) |
 
-> 한 벌씩 추적하지 않으므로 원인(order_id / reservation_id)을 여기 남김. 입고 등은 둘 다 NULL
+> 한 벌씩 추적하지 않으므로 원인(order_id / reservation_id)을 여기 남김. 입고는 둘 다 NULL
+> previous_status / new_status는 reason에서 정해짐 (InventoryChangeReason이 from/to 보유)
 > order_id / reservation_id는 FK 없음 (로그 테이블 — api_log와 같은 방식)
 
 ---

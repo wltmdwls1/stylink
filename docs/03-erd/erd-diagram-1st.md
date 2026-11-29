@@ -64,7 +64,8 @@ erDiagram
         varchar name
         decimal price
         text description
-        varchar image_url "S3"
+        varchar image_url "URL (S3는 추후)"
+        varchar status "ON_SALE / STOPPED"
     }
     product_history {
         bigint id PK
@@ -92,7 +93,7 @@ erDiagram
     inventory_log {
         bigint id PK
         bigint inventory_id FK
-        varchar previous_status "어느 칸에서"
+        varchar previous_status "어느 칸에서 (입고만 null)"
         varchar new_status "어느 칸으로"
         int quantity "옮겨진 수량"
         varchar reason "InventoryChangeReason"
