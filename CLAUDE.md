@@ -90,7 +90,8 @@ bo-api  ──┼──▶  external-mock  ──▶  domain  ──▶  common
 batch   ──┘
 ```
 - fo-api / bo-api / batch는 domain·common에도 직접 의존 (build.gradle 기준)
-- domain은 external-mock을 모름 → 외부 연동 인터페이스 호출은 api/batch 쪽 서비스에서
+- 외부 연동은 DIP: 인터페이스는 domain(`domain/external/`), 구현체는 external-mock(`mock/`) — domain은 인터페이스만 알고 Mock 구현체는 모름
+- external-mock은 필요한 시점에 하나씩 (Auth 완료 → PG·배송·알림은 해당 Step 직전), 규칙은 `docs/07-impl-notes/impl-notes2.md` A-4
 
 ---
 
@@ -180,7 +181,7 @@ batch   ──┘
 - [x] Repository 23개 (Spring Data JPA) + JpaConfig 스캔 설정 (@EntityScan / @EnableJpaRepositories)
 - [x] 테스트 실행 설정 (useJUnitPlatform + 테스트용 Lombok)
 - [ ] 핵심 비즈니스 로직 구현 (사용자 담당) ← **다음 할 일**
-- [ ] external-mock 구현체 (비즈니스 로직 구현 시 병행)
+- [ ] external-mock 구현체 (해당 Step 직전에 하나씩 — AuthGateway ✅, PG/배송/알림 남음)
 - [ ] API 명세서 (Swagger 병행)
 - [ ] 테스트 시나리오 정의서
 

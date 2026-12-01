@@ -2,7 +2,7 @@
 
 ## Context
 
-Entity 23종, Enum 12종 완료 상태 (V14 기준). Repository 23개 완료, Service/Controller 미구현.
+Entity 23종, Enum 13종 완료 상태 (V14 기준, ExternalApiType 포함). Repository 23개 완료, Service/Controller 미구현.
 포트폴리오 핵심은 **재고 상태 흐름(AVAILABLE→RESERVED→SOLD, SKU 수량 이동)** + **InventoryLog 추적성** + **주문-결제-재고 오케스트레이터 패턴**.
 재고는 SKU(상품+컬러+사이즈 = `product_option`)당 1행 + 상태별 수량 칸(available/reserved/in_transit/unsellable) — A-9, V9.
 1차(온라인 쇼핑) 완성 후 2차(O2O 출장) 순서.
@@ -20,9 +20,12 @@ fo-api/src/main/java/com/stylink/fo/
 ├── controller/     ← 사용자가 Controller 구현
 └── dto/            ← 사용자가 Request/Response DTO 구현
 
+domain/src/main/java/com/stylink/domain/external/
+└── auth/, pg/, ... ← 외부 연동 인터페이스 + 결과 타입 (DIP)
+
 external-mock/src/main/java/com/stylink/mock/
-├── (인터페이스는 domain 모듈에 선언 — DIP 적용)
-└── impl/           ← Mock 구현체 (Claude 담당)
+├── support/        ← Mock 공통 (OutboundApiLogWriter, MaskingUtils)
+└── auth/, pg/, ... ← Mock 구현체 (Claude 담당)
 ```
 
 ---
@@ -113,19 +116,43 @@ InventoryLog.ofStockIn(inventoryId, quantity, description)                    //
 인터페이스는 `domain` 모듈, 구현체는 `external-mock` 모듈.
 나중에 진짜 PG사 API로 교체 시 구현체만 바꾸면 됨 → 의존성 역전 원칙(DIP) 준수.
 
-```
-// domain 모듈 (인터페이스)
-PgGateway           — charge(amount), cancel(paymentKey)
-DeliveryGateway     — requestDelivery(orderId), getStatus(trackingNumber)
-NotificationGateway — send(memberId, message)
-AuthGateway         — sendCode(phone), verify(phone, code)
+**진행 방식 (2026-12-01 결정): 한 번에 4개 X → 필요한 Step 직전에 하나씩**
+- 이유: 미리 확정하면 Service를 설계하기 전에 인터페이스가 굳음. PG 인터페이스(orderId 전달, 결과 객체 등)는 `PaymentService`를 직접 설계하면서 같이 정하는 게 맞음
 
-// external-mock 모듈 (구현체)
-MockPgGateway           — 성공/실패/취소 시나리오 시뮬레이션
-MockDeliveryGateway     — 상태 변경 시뮬레이션 (READY→IN_DELIVERY→DELIVERED)
-MockNotificationGateway — 이벤트 기반 로그 출력
-MockAuthGateway         — 전화번호 기반 인증 (UNVERIFIED → VERIFIED)
+| Gateway | 시점 | 상태 |
+|---|---|---|
+| AuthGateway | Step 1 회원/인증 직전 | ✅ 완료 |
+| PgGateway | Step 결제(PaymentService) 직전 | 남음 |
+| DeliveryGateway | Step 배송 직전 | 남음 |
+| NotificationGateway | 알림 쓰는 첫 Step 직전 | 남음 |
+
+**Mock 공통 규칙 (AuthGateway에서 정함 — 이후 Mock도 따름)**
+1. 위치: 인터페이스·결과 타입 `domain/external/{대상}/`, 구현체 `mock/{대상}/Mock{대상}Gateway` (`@Component`, 앱의 `scanBasePackages("com.stylink")`로 등록)
+2. 결과: 실패 원인을 Enum 결과 타입으로 돌려줌 (Enum + 한글 설명). 어떤 예외/메시지로 응답할지는 호출하는 Service가 결정 — Mock이 BusinessException을 던지지 않음
+3. 결정적 재현: 실패 시나리오는 입력값으로 재현 (랜덤 금지) — 난수는 인증번호처럼 "값 자체"에만
+4. 기록: `OutboundApiLogWriter`로 outbound_api_log 기록 — `REQUIRES_NEW`(본 트랜잭션 롤백돼도 호출 사실은 남김), 저장 실패는 삼키고 에러 로그만. 주문 연관 호출은 `OutboundApiLog.ofOrder`, 아니면 `of`
+5. 민감정보: 전화번호 마스킹(`MaskingUtils.maskPhone`), 인증번호·카드번호 등은 DB 로그에 남기지 않음
+6. 시간: `Clock` 주입 (테스트에서 만료 검증), 테스트는 external-mock 단위 테스트로
+
+**AuthGateway (완료)**
 ```
+// domain/external/auth
+AuthGateway.sendCode(phone)                    — 발송, 재요청 시 이전 번호 무효
+AuthGateway.verify(phone, code) → AuthVerifyResult
+AuthVerifyResult: VERIFIED / MISMATCH / EXPIRED / NOT_REQUESTED / TOO_MANY_ATTEMPTS
+
+// mock/auth/MockAuthGateway
+- 6자리 난수(SecureRandom), 3분 유효, 콘솔에 "[MOCK SMS] to=010****5678 인증번호=123456" 출력
+- 5회째 틀리면 번호 폐기, 성공하면 번호 소진 (ConcurrentHashMap.compute로 원자적 처리)
+- 메모리 보관 → 서버 재시작 시 사라짐 (Mock이라 허용, 직접 구현 시 Redis TTL 후보)
+```
+- 사용자 구현(Step 1 `AuthService`) 몫: 전화번호 형식 정리(하이픈 제거), 결과별 예외/ErrorCode, VERIFIED 시 회원 상태 UNVERIFIED → VERIFIED, 발송 요청 빈도 제한 여부
+- 같이 바뀐 것: `ExternalApiType` Enum 추가(PG/DELIVERY/NOTIFICATION/AUTH), `OutboundApiLog.apiType` String → Enum(DB는 VARCHAR(30) 그대로, Flyway 변경 없음) + 팩토리 `of`/`ofOrder`
+
+**남은 Gateway 메모 (그때 결정)**
+- PG: 기존 초안 `charge(amount)`에 orderId·결과 객체 없음, `paymentKey`↔`payment.pg_transaction_id` 이름 통일 필요. 실패는 입력값으로 재현(FAIL_CARD_LIMIT / TIMEOUT 등)
+- 배송: 택배사 웹훅 흉내 후보 (bo-api 테스트용 엔드포인트 + inbound_api_log)
+- 알림: 수신자가 회원만이 아님(2차 스타일리스트·매니저) → 수신자 종류(MEMBER/STYLIST/ADMIN) + id + 알림 종류 Enum
 
 ---
 
