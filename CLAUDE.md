@@ -233,4 +233,5 @@ batch   ──┘
 - [x] 서버 정상 기동 및 동작 확인 완료
 - [x] Flyway 도입 + 멀티 PC 개발 환경 구성 완료 (`docs/setup-guide.md`)
 - [x] Repository 23개 + JpaConfig 스캔 설정 + JUnit 5 실행 설정 완료
-- [ ] 핵심 비즈니스 로직 구현 ← **다음 할 일**
+- [x] A-4 AuthGateway + MockAuthGateway 완료 (external-mock 첫 구현, Mock 공통 규칙 — PG/배송/알림은 해당 Step 직전)
+- [ ] 핵심 비즈니스 로직 구현 ← **다음 할 일** (Phase B Step 1 회원/인증부터)
