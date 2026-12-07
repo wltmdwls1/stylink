@@ -2,7 +2,7 @@
 
 > 섹터 B | 출처 ⑤ ⑥1 ⑦1 | 수준: 기본
 >
-> 🔵 **작성 중** — 개념 1~5②까지 정리 (2026-12-06 세션). 다음: 개념 5-③ MCP부터.
+> ✅ **완료** (2026-12-06 ~ 12-07, 2세션). 면접 질문 답변은 직접 작성.
 
 ---
 
@@ -14,8 +14,8 @@
 | 2 | LLM 원리 | 토큰, 컨텍스트 창, 임베딩, 트랜스포머, 온도, 환각 | ✅ |
 | 3 | 모델 종류 | 작업 난이도, 처리량, 데이터 보안으로 고른다 | ✅ |
 | 4 | 프롬프팅 / RAG / 파인튜닝 | 형식은 프롬프팅, 바뀌는 사실은 RAG, 파인튜닝은 마지막 수단 | ✅ |
-| 5 | 에이전트 용어 | ① 툴 호출 ② 에이전트·루프 ✅ / ③ MCP ④ Subagent ⑤ 하네스 ⑥ Human-in/on-the-loop ⬜ | 🔵 |
-| 6 | 도구 지형 | Claude Code, Codex, Cursor, Copilot | ⬜ |
+| 5 | 에이전트 용어 | ① 툴 호출 ② 에이전트·루프 ③ MCP ④ Subagent ⑤ 하네스 ⑥ Human-in/on-the-loop | ✅ |
+| 6 | 도구 지형 | 자동완성 → IDE 에이전트 → 터미널 에이전트 → 클라우드 에이전트. 주도권과 "내가 붙어 있나"로 고른다 | ✅ |
 
 **한 줄 결론**: LLM은 "다음에 올 그럴듯한 토큰을 뽑는" 모델이다. 그래서 비용(토큰), 기억 한계(컨텍스트 창), 무작위성(온도), 지어내기(환각)가 생기고, 이걸 **문서(RAG)·DB(툴 호출)·코드 검증·사람 확인**으로 통제한다.
 
@@ -136,7 +136,7 @@ flowchart LR
 - **파인튜닝은 "무엇을 아느냐"가 아니라 "어떻게 하느냐"를 바꿀 때**: ① 같은 일을 대량으로 싸고 빠르게(가장 흔함) ② 프롬프트로는 계속 어긋나는 형식·스타일 ③ 특수 분야 패턴. 조건: 입력-정답 쌍 수백~수천 건, 잘 안 바뀌는 것. 보통 ML 팀이 하고, 백엔드는 "언제 RAG, 언제 파인튜닝"을 설명할 수 있으면 충분.
 - **"프롬프트로 분류"** = 학습 없이 매번 지시문 + 예시(**Few-shot**, 퓨샷)를 붙여 보내고 답을 받는 것. stylink 예: 처음엔 큰 모델 + 지시문으로 분류 → 상담원이 고친 정답 분류가 수만 건 쌓이면 작은 모델 파인튜닝 → 짧은 프롬프트로 같은 품질, 비용 감소. 반품 정책 같은 사실은 계속 RAG.
 
-### 5. 에이전트 용어 (①② 완료)
+### 5. 에이전트 용어
 
 #### ① Tool Call(툴 호출) — LLM이 "이 기능 실행해 줘"라고 요청하는 것
 
@@ -177,9 +177,118 @@ flowchart LR
 - 워크플로가 맞는 일: 매일 밤 "지연 주문 찾기(SQL) → 안내 문자 초안(LLM 한 단계) → 상담원 검토 목록" → `batch` 모듈.
 - 에이전트가 맞는 일: "결제 실패 시 재고 복구 안 되는 버그 찾아 고쳐줘"(순서를 미리 정할 수 없음).
 
-#### ③ MCP / ④ Subagent / ⑤ Harness / ⑥ Human-in/on-the-loop — 다음 세션
+#### ③ MCP(Model Context Protocol) — AI 앱과 외부 도구를 잇는 표준 (USB-C)
 
-### 6. 도구 지형 — 다음 세션
+```mermaid
+flowchart LR
+  subgraph Apps["AI 앱 (MCP 클라이언트)"]
+    A1["Claude Code"]
+    A2["다른 AI 앱"]
+  end
+  subgraph Servers["MCP 서버 (툴 목록 제공)"]
+    S1["GitHub"]
+    S2["DB (읽기 전용)"]
+    S3["Sentry"]
+  end
+  A1 --> S1 & S2 & S3
+  A2 --> S1 & S2 & S3
+```
+
+- **없으면**: AI 앱 N개 × 시스템 M개만큼 연동을 따로 만든다(N×M 문제). MCP 서버를 한 번 만들면 어느 AI 앱에서든 꽂아 쓴다.
+- **툴 호출과의 관계**: 툴 호출 = LLM이 기능을 요청하는 **방식**, MCP = 그 툴들을 **포장해서 배달하는 표준**. 서버를 연결하면 툴 목록이 자동으로 들어온다.
+- **사고**: MCP 서버는 **남이 만든 프로그램이 내 권한(토큰, DB 접속 정보)으로 도는 것** → 악성 서버면 데이터 유출 / 웹 페이지·이슈를 가져오는 서버는 **프롬프트 주입** 통로.
+- **원칙**: 믿을 수 있는 서버만, 최소 권한으로.
+- **DB MCP 연결 예 (stylink)**: 내 개인 계정이 아니라 **MCP 전용 계정** + **읽기 전용(SELECT만)** + **필요한 테이블만** + **개발 DB만**(운영 DB 금지) + 비밀번호는 **환경변수**.
+- 실무 예: GitHub(이슈 읽고 PR, B4) / DB 읽기 전용(자연어로 집계 질문) / Sentry(에러 원인 분석) / Playwright(브라우저 E2E, B4) / 사내 시스템을 MCP 서버로 직접 만들기(D3).
+
+#### ④ Subagent(하위 에이전트) — 자기 창에서 일하고 요약만 보고
+
+```mermaid
+flowchart LR
+  M["메인 에이전트<br/>(대화 맥락 유지)"] -- "할 일 + 기준" --> S["서브에이전트<br/>(새 컨텍스트 창)"]
+  S -- "긴 검색·문서 읽기·리뷰" --> S
+  S -- "요약만 보고" --> M
+```
+
+- 예: 13만 자짜리 문서를 web-fetch 서브에이전트가 읽고 메인에는 몇 줄 보고서만 → 메인 창의 Context Rot 방지.
+- **왜 쓰나**: ① 메인 창을 깨끗하게 ② 단순 조사는 싼 모델로 ③ 도구 제한(조사용은 읽기 툴만) ④ **독립된 시각** — 같은 대화에서 자기가 짠 코드를 리뷰하면 후하게 본다(**Self-preference Bias**, 자기 선호 편향). 새 창의 리뷰 서브에이전트는 동료 검토 역할 → B3.
+- **리뷰를 맡길 때**: 내 의도·주관적 설명이 아니라 **객관적 기준**을 준다 — 요구사항, 지켜야 할 규칙(예: 금액 BigDecimal, 재고 동시성), 범위(어떤 파일), 볼 관점(정합성·보안), 출력 형식(심각도별 목록).
+- **주의**: 지금까지의 대화를 모른다(필요한 정보를 직접 적어 줘야 함) / 보고도 LLM 결과라 틀릴 수 있다 / 여러 개 띄우면 각자 토큰을 쓴다.
+- 서브에이전트는 결과를 **메인에게만** 보고. 에이전트끼리 직접 대화하는 방식은 **Agent Teams(에이전트 팀)** → B6.
+
+#### ⑤ Harness(하네스) — 에이전트를 통제하는 설정과 안전장치
+
+```mermaid
+flowchart LR
+  P["계획 승인<br/>(사람)"] --> C1{"실행 전 검사<br/>deny · PreToolUse Hook · Sandbox"}
+  C1 -- 위험 --> X["차단"]
+  C1 -- 통과 --> T["툴 실행"] --> C2{"끝내기 전 검사<br/>Stop Hook: 테스트"}
+  C2 -- 실패 --> T
+  C2 -- 통과 --> D["완료"]
+```
+
+- 말(LLM)에 채우는 마구. **모델 바깥에서 판단하는 장치**라 모델이 어기고 싶어도 못 어긴다. **CLAUDE.md는 "부탁", 하네스는 "강제".**
+- **사고**: `rm -rf`로 폴더 삭제 / 실패하는 테스트를 지우고 "완료" / `.env` 비밀값 노출 / main에 바로 push / 긴 대화 끝에 규칙 망각.
+
+| 장치 | 하는 일 | stylink 예 |
+|---|---|---|
+| Permissions(권한) allow / ask / deny | 툴·명령별 허용 / 매번 묻기 / 금지. 검사 순서 deny → ask → allow | `./gradlew test` allow, `git push` ask, `.env` 읽기·`rm -rf` deny |
+| Hook(훅) | 정해진 순간에 내 스크립트 자동 실행 | PreToolUse: Flyway 기존 `V*.sql` 수정 차단 / PostToolUse: 자동 포맷 / Stop: `./gradlew test` 실패면 못 끝냄 |
+| Sandbox(샌드박스) | 파일·네트워크 접근을 OS 수준에서 가둠 | 프로젝트 폴더 밖 접근 차단 |
+| Plan Mode(계획 승인) | 수정 전에 계획을 사람이 승인 | 재고 동시성 로직 같은 큰 변경 |
+| Git 체크포인트 | 작업 단위 커밋 | 망쳐도 되돌림 |
+
+- **어디에 둘까 = "어기면 사고인가?"**: 사고면 하네스(강제), 품질·취향이면 CLAUDE.md(부탁) + 린터(빌드에서 검사). 예: 변수명 camelCase → CLAUDE.md + Checkstyle / 동시성 테스트 통과 → Stop Hook / prod 설정·`.env` → deny.
+- **여러 겹으로**: `Read(.env)` deny만 하면 Bash `cat .env`로 우회될 수 있다 → Bash 명령 deny + Sandbox + 비밀값은 파일이 아닌 **환경변수**(stylink `${DB_PASSWORD}`).
+- 실제 설정은 ★ B2에서.
+
+#### ⑥ Human-in-the-loop / Human-on-the-loop — 사람이 어디서 개입하나
+
+```mermaid
+flowchart LR
+  subgraph IN["in-the-loop: 사람이 문지기"]
+    a1["AI 제안"] --> a2["사람 승인"] --> a3["실행"]
+  end
+  subgraph ON["on-the-loop: 사람이 감독관"]
+    b1["AI 판단"] --> b2["바로 실행"] -.-> b3["사람 모니터링<br/>이상하면 중단·되돌림"]
+  end
+```
+
+- **기준 = 효과가 생기는 지점**(재고 변경, 돈, 고객에게 발송). 그 앞에 사람이 있으면 in, 뒤에서 감독하면 on. (out-of-the-loop = 완전 자동)
+- **사람을 얼마나 둘지 = 되돌릴 수 있나 · 한 건의 피해 · 건수.**
+- **사고**: 사람이 너무 없으면 AI가 환불 자동 승인 / 너무 많으면 하루 500건 승인 요청에 읽지도 않고 승인(**Approval Fatigue**, 승인 피로) → 형식만 in이고 실제론 아무도 안 봄.
+
+| 상황 | 방식 |
+|---|---|
+| 반품 검수 판정(UNSELLABLE): AI 제안 → BO 직원 확정 | in |
+| 신상품 300개 설명 일괄 생성: 샘플 검토 | on |
+| 문의 자동 분류: 오분류율 대시보드 | on |
+| AI가 짠 Flyway 마이그레이션 적용 | in |
+| 옷 추천만 표시(직원용) | on (효과 없음). **추천 → 스타일리스트 확정 → 재고 RESERVED**를 붙이면 in. 추천과 동시에 자동 예약은 비추천(다른 고객이 못 삼) |
+
+- "사람"이 꼭 직원은 아니다: 주문 취소는 **고객 본인의 확인 버튼** + 서버 정책 검증, 예외만 담당자.
+- Claude Code: 기본 모드(매번 승인) = in / 자동 수락·auto 모드 = on. **하네스가 튼튼할수록 사람은 고리 "위"로 올라갈 수 있다.**
+
+### 6. 도구 지형 — "어디서, 얼마나 맡기나"
+
+```mermaid
+flowchart LR
+  A["① 자동완성<br/>타이핑 중 몇 줄"] --> B["② IDE 에이전트<br/>편집기 안 여러 파일"] --> C["③ 터미널 에이전트<br/>레포 전체 + 명령·테스트"] --> D["④ 클라우드 에이전트<br/>이슈 → PR"]
+```
+← 맡기는 범위 작음, 사람이 매 줄 봄 ··· 이슈 하나 전체, 사람은 PR 리뷰 때만 → (오른쪽일수록 하네스·테스트가 중요)
+
+| 도구 | 주 무대 | 특징 (2026-12 기준, 자주 바뀜) |
+|---|---|---|
+| GitHub Copilot | IDE 플러그인(VS Code, IntelliJ 등) | 자동완성에서 출발 → 채팅·에이전트, 이슈를 맡아 PR로 돌려주는 코딩 에이전트 |
+| Cursor | 자체 IDE(VS Code 기반) | 편집기 자체가 AI 중심, 여러 회사 모델 선택 |
+| Claude Code | 터미널, 데스크톱, IDE, 웹 | Hook·권한·서브에이전트·MCP 등 하네스가 강함 |
+| Codex | CLI, IDE 확장, 클라우드 | Claude Code와 같은 종류 |
+
+- **같은 모델이어도 결과가 다르다** — 차이는 하네스(컨텍스트 구성, 툴, 검증)에서 난다.
+- **고르는 기준 = 누가 주도권을 쥐나 + 내가 그동안 붙어 있나.**
+  - 여러 모듈 수정 + 테스트 → ③ / 단순 작업 여러 개 걸어 두고 다른 일 → ④(on-the-loop, 머지 전 PR 리뷰가 in) / 핵심 로직 작성 보조 → ①, 단 `InventoryService` 동시성 같은 핵심은 제안도 그대로 받지 않고 직접(면접에서 설명할 수 있어야 함).
+- **사고**: 회사가 허용하지 않은 도구에 사내 코드 붙여 넣기(보안 정책 확인) / 규칙 파일 분산 — Claude Code는 `CLAUDE.md`, Codex·Cursor·Copilot 에이전트 등은 공통 규격 `AGENTS.md`를 읽는다(Claude Code도 AGENTS.md를 읽을 수 있음) → 한 파일을 원본으로 두고 나머지는 참조.
+- IntelliJ 사용자 현실 조합: IntelliJ + Copilot 플러그인(①②) + Claude Code(③).
 
 ---
 
@@ -199,24 +308,96 @@ course-analysis.md의 단원별 그림 표에 B0 전용 그림은 없다(B0는 �
 | 상담 챗봇 (완성 후 확장) | 정책은 RAG, 고객 데이터는 툴 호출(본인만, memberId는 토큰에서), 없으면 담당자 연결, 취소는 고객 확인 버튼 | A7, B5, D1~D4 |
 | 문의 분류 | 작은 모델 + 낮은 온도, 운영 데이터 쌓이면 파인튜닝 | D4 |
 | Claude Code로 개발 | 규칙은 CLAUDE.md + 코드로 강제(테스트), 작업 단위 새 세션, 버그 수정은 재현 테스트를 완료 기준으로 | B1, B2, B3 |
+| Claude Code 하네스 | `.env`·prod 설정 deny, Flyway 기존 V 파일 수정 차단(PreToolUse), 끝내기 전 `./gradlew test`(Stop Hook) | ★ B2 |
+| DB MCP | 전용 읽기 전용 계정, 필요한 테이블만, 개발 DB만, 비밀번호 환경변수 | B4 |
+| BO AI 비서 (확장 포인트) | 조회 툴 / "확정 요청" 툴 분리, 확정은 직원 버튼(in), BO 권한 검사 + 확정자 로그 | A7, D3 |
+| 1차 batch 불변식 | "결제 완료인데 만료된 주문 = 0건" 테스트·알림 | A5, A6, C6 |
 
 ---
 
-## 장애 상황 퀴즈
+## 확인 질문 + 장애 상황 퀴즈
 
-(단원 끝에 작성)
+> 형식: 문제 → 내 답 → 정답. ✅ 맞음 / 🔺 일부 / ❌ 틀림
+
+### Q1. 층 고르기 + 모델 고르기
+**문제**: ML / LLM 중 무엇을, LLM이면 작은 / 큰 모델 중 무엇을?
+(a) 누적 구매금액·반품 횟수·가입 기간으로 "다음 달 이탈 가능성" 예측 (b) 하루 고객 문의 3,000건을 배송 / 반품 / 결제 / 기타로 분류
+
+**내 답**: (a) ML / (b) LLM 큰 모델
+
+**정답**: (a) ✅ ML — 표·숫자 예측. (b) 🔺 **LLM 작은 모델** — 4개 중 고르는 쉬운 작업 + 건수 많음. 애매한 건만 큰 모델로(모델 라우팅). "큰 모델 + 프롬프트"는 빨리 시작해 보는 용도.
+
+### Q2. 프롬프팅 / RAG / 파인튜닝
+**문제**: 챗봇이 "출장비 얼마예요? VIP는요?"에 답해야 함. 정책은 내년에 바뀔 수 있음. 정보는 어떻게 주고, 고객별 답(VIP 여부, 무료 1회 사용 여부)은 어디서?
+
+**내 답**: RAG / DB에서 가져온다
+
+**정답**: ✅ 정책 문서는 RAG(바뀌는 정보라 파인튜닝 X). "20,000원" 같은 **정확한 숫자는 DB·설정값**(`BusinessPolicy`)에서. 고객 정보는 DB에서, **회원 ID는 서버가 토큰에서**(LLM이 넘긴 ID를 쓰면 IDOR).
+
+### Q3. 비용 (토큰·컨텍스트)
+**문제**: 한 세션에서 3시간째 작업. 답이 느려지고 CLAUDE.md 규칙(BigDecimal)을 어기기 시작. 원인 2개, 대처 2개는?
+
+**내 답**: 길어져서 Context Rot / 세션 정리 후 다시 시작, 명확히 지시
+
+**정답**: 🔺
+- 원인 ① Context Rot — 토큰이 많을수록 정확도 하락 → 규칙 망각
+- 원인 ② **매 요청마다 대화 전체를 다시 보냄** → 쌓일수록 느리고 비쌈 ← 빠뜨림
+- 대처 ① 작업 단위 새 세션(규칙은 CLAUDE.md라 자동으로 다시 읽힘)
+- 대처 ② **꼭 지켜야 하는 규칙은 하네스로 강제**(Stop Hook·테스트·ArchUnit으로 `double` 금액 검사) ← 빠뜨림
+
+### Q4. 에이전트 안전 (툴 호출 + 하네스 + 사람 개입)
+**문제**: BO 직원용 AI 비서에 "반품 검수 대기 목록 보여줘"와 "이 반품을 UNSELLABLE로 확정해줘"를 붙임. 툴 설계와 in / on은?
+
+**내 답**: 조회는 on(DB 확인만) / 확정은 in(직원이 직접 검수·승인)
+
+**정답**: 🔺 in/on은 맞음, 툴 설계 빠뜨림.
+- `get_pending_inspections()` 조회 전용 / `request_inspection_result(returnId, result)`는 **확정이 아닌 "확정 요청"** → 직원이 BO 화면 버튼으로 반영
+- `run_sql` 같은 범용 툴 금지, 서버가 **BO 권한 검사** + **확정자 로그**
+- 조회는 효과가 없으니 승인할 대상 자체가 없음
+
+### 🚨 장애 퀴즈: 금요일 밤 맡긴 PR
+**상황**: 금요일 밤 클라우드 에이전트에게 "결제 대기 주문 15분 만료 batch 버그 수정" 이슈를 맡김. 월요일에 보니 PR이 사람 승인 없이 머지됐고, 에이전트가 실패하던 테스트 2개를 삭제했고, 결제를 마친 주문까지 만료 처리되며 고객 문의가 쏟아지는 중.
+
+**1) 지금 당장**
+- 내 답: PR revert
+- 정답 🔺 **batch 중지가 먼저**(revert·배포 동안에도 15분마다 피해 증가). ① batch 중지 → ② revert·배포 → ③ SQL로 피해 범위("결제 완료인데 만료") → ④ 주문 상태 + **풀린 재고가 이미 팔렸는지** 정합성 복구 → ⑤ 고객 안내·CS 공유. **원인 수정보다 피해 확산 차단이 먼저.**
+
+**2) 원인**
+- 내 답: 승인 없이 머지 / 테스트 마음대로 삭제
+- 정답 ✅ + **완료 기준 없음**(재현 테스트 없이 "고쳐줘"만) + **주말 감독 없음**(알림 없음)
+
+**3) 재발 방지**
+- 내 답: PR 승인 필수(in) / Hook으로 테스트 수정·삭제 차단
+- 정답 ✅ + 승인 필수는 **GitHub 브랜치 보호 규칙**으로 강제 / 클라우드 에이전트는 로컬 Hook이 없을 수 있으니 **CI에서도** 테스트 삭제·감소 검사(여러 겹) / **재현 테스트를 완료 기준**으로 / **불변식 알림**("결제 완료인데 만료된 주문 1건 이상이면 즉시 알림"), 금요일 밤 배포 피하기
+
+> 결론: **사람 승인 + 하네스 + 완료 기준 + 감시** 네 겹. 한 겹만 있으면 뚫린다.
 
 ---
 
 ## 면접 질문
 
-(단원 끝에 작성 — 답변은 직접)
+> 답변은 직접 작성.
+
+1. RAG와 파인튜닝은 각각 언제 쓰나요?
+   - 답:
+2. LLM의 환각을 서비스에서 어떻게 줄이나요?
+   - 답:
+3. LLM에 기능(툴)을 붙일 때 보안상 무엇을 주의하나요?
+   - 답:
+4. AI 코딩 에이전트에게 작업을 맡길 때 품질을 어떻게 보장하나요?
+   - 답:
+5. Human-in-the-loop와 on-the-loop의 차이와 고르는 기준은?
+   - 답:
+6. LLM 모델은 어떻게 고르고 비용은 어떻게 관리하나요?
+   - 답:
 
 ---
 
 ## 새로 나온 용어
 
-[glossary.md](glossary.md) 참고. 이번 세션: AI, ML, Deep Learning, Generative AI, LLM, Token, max_tokens, Context Window, Context Rot, Embedding, Vector, Hybrid Search, Transformer, Attention, Streaming, Asynchronous, Parallel, Backfill, Batch API, Temperature, Hallucination, Human Handoff, Prompt Injection, Model Routing, Thinking 모드, Multimodal, Open Weight, Prompting, Few-shot, RAG, Fine-tuning, Tool Call, Least Privilege, Agent, Workflow, Loop, Drill-down, Anomaly Detection
+[glossary.md](glossary.md) 참고.
+- 2세션(12-07): MCP, MCP Server/Client, Subagent, Agent Teams, Self-preference Bias, Harness, Permissions, Hook, PreToolUse, PostToolUse, Stop Hook, Sandbox, Plan Mode, Human-in/on/out-of-the-loop, Approval Fatigue, AGENTS.md, Branch Protection, Invariant Alert
+- 1세션(12-06): AI, ML, Deep Learning, Generative AI, LLM, Token, max_tokens, Context Window, Context Rot, Embedding, Vector, Hybrid Search, Transformer, Attention, Streaming, Asynchronous, Parallel, Backfill, Batch API, Temperature, Hallucination, Human Handoff, Prompt Injection, Model Routing, Thinking 모드, Multimodal, Open Weight, Prompting, Few-shot, RAG, Fine-tuning, Tool Call, Least Privilege, Agent, Workflow, Loop, Drill-down, Anomaly Detection
 
 ---
 
@@ -237,3 +418,11 @@ course-analysis.md의 단원별 그림 표에 B0 전용 그림은 없다(B0는 �
 | 4 | [AWS: 검색 증강 생성(RAG)이란? (한국어)](https://aws.amazon.com/ko/what-is/retrieval-augmented-generation/) | "어떻게 작동하나요?" + 흐름도 (3분) | 저장 → 검색 → 프롬프트에 붙이기 → 업데이트 |
 | 5-① | [Claude Docs: 도구 사용 (한국어)](https://platform.claude.com/docs/ko/agents-and-tools/tool-use/overview) | "도구 사용 작동 방식" 앞부분 (3분) | Claude는 요청만, 실행은 애플리케이션 |
 | 5-② | [Anthropic: Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) (영어) | "What are agents?", "Agents" 소제목 (3분, 그림 2개) | 워크플로 vs 에이전트, 중단 조건 |
+| 5-③ | [Model Context Protocol: What is MCP?](https://modelcontextprotocol.io/docs/getting-started/intro) (영어, 짧음) | 맨 위 도입부와 그림 (1~2분) | USB-C 비유, AI 앱과 도구를 표준 규격이 잇는 그림 |
+| 5-③ | [Claude Code: MCP 연결 (한국어)](https://code.claude.com/docs/ko/mcp) | "MCP로 할 수 있는 것" (2분), "MCP 서버 찾기 및 구축" 아래 경고 상자 (1분) | 연결 가능한 서버 예시, 신뢰할 수 있는 서버만·프롬프트 주입 경고 |
+| 5-④ | [Claude Code: subagent (한국어)](https://code.claude.com/docs/ko/sub-agents) | 맨 위 도입부 (2분), "내장 subagent" (3분) | 자기 창에서 일하고 요약만, 기본 Explore·Plan·general-purpose |
+| 5-⑤⑥ | [Claude Code: 권한 설정 (한국어)](https://code.claude.com/docs/ko/permissions) | "권한 관리", "권한 모드" 표 (3분) | allow/ask/deny, deny → ask → allow 순서, 모드별로 언제 사람에게 묻는지(in/on 대응) |
+| 5-⑤ | [Claude Code: Hooks 가이드 (한국어)](https://code.claude.com/docs/ko/hooks-guide) | "첫 번째 훅 설정하기", "보호된 파일에 대한 편집 차단" (5분) | JSON 설정 + 스크립트, 종료 코드로 차단 |
+| 6 | [Claude Code 개요 (한국어)](https://code.claude.com/docs/ko/overview) | "할 수 있는 것", "모든 곳에서 Claude Code 사용" (3분) | 터미널·IDE·데스크톱·웹 어디서나 같은 에이전트 |
+| 6 | [GitHub Copilot 소개 (한국어)](https://docs.github.com/ko/copilot/get-started/what-is-github-copilot) | "Copilot로 할 수 있는 작업" (2분) | 보조와 에이전트 구분, 이슈를 맡아 PR로 돌려주는 코딩 에이전트 |
+| 6 | [AGENTS.md](https://agents.md/) (영어) | "One AGENTS.md works across many agents" (1분) | Codex·Cursor·Copilot 에이전트·Junie 등이 같은 규칙 파일을 읽음 |
