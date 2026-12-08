@@ -210,6 +210,19 @@ batch   ──┘
 - **금액은 BigDecimal + DECIMAL(15,2)** — double/float 금지, 생성은 문자열 또는 `valueOf`
 - **금액 비교는 `compareTo`** — equals는 scale까지 비교 (10000 ≠ 10000.00), 테스트는 `isEqualByComparingTo`
 - 나눗셈/비율 계산 후 `BusinessPolicy.MONEY_SCALE` / `MONEY_ROUNDING` 적용 (원 단위 확정)
+- **기존 코드 수정 작업은 조사 먼저** — 바로 고치지 말고 관련 파일 목록과 현재 구조 요약부터 보여 주고 확인받기 (추측으로 없는 메서드·구조를 지어내는 것 방지)
+
+### 커밋 규칙
+- 형식: **"영어 타입: 한글 설명"** (예: `feat: 회원가입 API 추가`) — 목록만 봐도 무엇을 했는지 바로 보이게
+- **한 커밋 = 한 가지**, 커밋마다 빌드·테스트 통과 — 문제가 생기면 그 커밋만 되돌릴 수 있게
+
+---
+
+## 규칙이 있는 곳 (필요할 때 읽기)
+- 금액·등급·출장비 등 정책 숫자 → `domain/src/main/java/com/stylink/domain/policy/BusinessPolicy.java`
+- 설계 이유(왜 이렇게 했나) → `docs/05-interview-qa/design-decisions.md`
+- 상태 흐름 → `docs/01-state-diagram/state-diagram.md`
+- 도메인 용어·규칙 → `docs/02-domain-model/domain-model.md`
 
 ---
 
