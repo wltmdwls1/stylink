@@ -2,7 +2,7 @@
 
 > 섹터 B | 출처 ⑤2·3 ⑥1 ⑦3 | 수준: 기본
 >
-> 🔵 **작성 중** — 개념 1~5 정리 완료 (2026-12-08 세션 2회). 다음: 확인 질문·장애 퀴즈·면접 질문 → 단원 완료.
+> ✅ **완료** (2026-12-09) — 개념 1~5, 확인 질문 4개, 장애 퀴즈, 면접 질문(답은 직접 작성 예정). 다음 단원: B2 하네스.
 
 ---
 
@@ -252,21 +252,66 @@ C:\dev\stylink\
 
 ---
 
-## 장애 상황 퀴즈
+## 확인 질문 + 장애 상황 퀴즈
 
-(단원 끝에 작성)
+**Q1. "재고 RESERVE 시 동시성 제어 필수"에 (a) 이유 한 줄 (b) 그 이유로 AI가 규칙 문장에 없어도 막을 경우**
+- 내 답: (a) 재고 1개에 두 명이 동시에 예약하면 -1, 음수는 존재할 수 없다 / (b) 서버가 여러 대일 수 있다
+- 정답: (a) ✅ "무엇이 깨지나"까지 있음 — 결과를 더하면 "팔았는데 줄 옷이 없다(초과 판매)" / (b) 🔺 상황(배경)을 씀, 문제는 **막을 경우** → "`synchronized`로 막으면 서버 2대에서 뚫리니 **DB 락**", "조회 후 계산해서 저장(read-modify-write) 금지", "**2차 출장 예약** RESERVED에도 같은 동시성 제어"
+
+**Q2. "주문 금액이 가끔 1원씩 틀려요"를 조사 먼저 요청으로 (멈추는 지점 포함)**
+- 내 답: 금액 비교는 나누든 합치든 소수점 자릿수까지 정확해야 한다
+- 정답: ❌ 규칙을 씀(요청이 아님), 멈추는 지점 없음 →
+  ```
+  주문 금액이 가끔 1원씩 틀려. 아직 고치지 마.
+  주문 금액 계산 흐름(관련 파일 후보부터)을 따라가서 원인 후보를 파일:줄로 보고해 줘.
+  내가 보고를 확인한 뒤에 수정 계획을 세우자.
+  ```
+
+**Q3. 결제 기능 3시간째, 같은 버그 수정 두 번 실패, 로그가 잔뜩**
+- 내 답: compact로 "결제 기능 두 번 실패했어"라고 압축
+- 정답: 🔺 compact는 실패가 쌓인 대화를 줄여서 계속 끌고 감 → **두 번 실패면 `/clear`**. 순서: ① 배운 점 받아 두기("두 시도가 왜 실패했는지 원인·확인된 사실만 5줄, 코드는 고치지 마") ② `/clear` ③ 새 요청 = 목표 + 확인된 사실·시도별 실패 이유 + "아직 고치지 마, 수정 방향 2가지 비교" + "테스트는 직접 돌리고 실패 부분만 요약"(로그 붙여 넣지 않기)
+
+**Q4. 어느 층에?**
+- (a) batch는 Spring Batch로 → 내 답 프로젝트 🔸 동작은 하지만 batch 전용이니 **하위 폴더 `batch/CLAUDE.md` 또는 경로 규칙 `paths: batch/**`**
+- (b) 내 PC MySQL 포트 → 로컬 ✅ / (c) 어느 프로젝트든 계획 먼저 → 사용자 ✅ / (d) Step 3 진행 상황 → 자동 메모리 ✅
+
+**🚨 장애 퀴즈 — `paid.equals(orderTotal)`로 10000 vs 10000.00 정상 결제가 "금액 불일치" 실패. CLAUDE.md 600줄 중 540번째 줄에 이유 없이 "compareTo", 5시간 한 세션에서 주문·결제·배송**
+- 내 답 (원인): 세션이 너무 길어 Context Rot / 이유를 명확히 안 씀 ✅
+- 빠진 원인: **CLAUDE.md 600줄 → 규칙이 묻힘**(개념 2·4, 중요한 규칙은 짧은 파일 위쪽)
+- 내 답 (재발 방지): 작은 주제가 끝날 때마다 clear ✅(부탁·운영) / hook으로 compareTo 쓰라고 한다 🔺
+- 정답: "쓰라고 **말하는**" hook은 여전히 부탁. **강제 = 어기면 통과 못 함** → ① 테스트: 10000 vs 10000.00 결제 케이스 + `isEqualByComparingTo` ② 정적 분석: BigDecimal에 `equals` 쓰면 빌드·CI 실패 ③ hook: 저장 후(PostToolUse) BigDecimal `.equals(` 패턴 검사해 **차단**. 금액 오류는 "어기면 사고" → 강제할 가치 있음(B0). 부탁 쪽 보강: CLAUDE.md 줄이기 + 금액 규칙에 이유(scale까지 비교).
+
+**곁가지 문답 — BigDecimal은 왜?** (design-decisions.md: "원 미만 계산·반올림 오차 방지, 비교는 compareTo")
+- double은 2진수라 `0.1 + 0.2 = 0.30000000000000004` → 쌓이면 1원 차이. DB도 FLOAT·DOUBLE은 같은 오차 → **정확한 짝 = DB DECIMAL ↔ Java BigDecimal**(JPA 기본 매핑). DB 때문에 고른 게 아니라 "금액은 정확해야" 때문에 둘을 함께 고름.
+- long(원 정수)도 국내 커머스에서 많이 씀 — `==` 비교 가능, 단 비율(부가세 10%, 수수료 3.3%, 부분 환불) 반올림을 매번 직접. BigDecimal은 반올림 규칙을 정책(`MONEY_ROUNDING`)으로 명시.
+- 공짜 대안은 없음: long(반올림 직접) / **Money 값 객체**(equals·scale·반올림을 클래스 안에서 해결 = 함정을 구조로 막음, 클래스+JPA 변환 필요 — Step 4·5 리팩토링 후보) / JavaMoney(과함) / BigDecimal + 규칙(지금, compareTo 기억 필요 → 테스트·정적 분석으로 보완).
+
+**총평**: 개념은 잘 잡음. "문제가 묻는 형식"(Q1-b, Q2)을 놓침, compact vs clear와 부탁 vs 강제가 아직 섞임 → B2(하네스)에서 이어서.
 
 ---
 
 ## 면접 질문
 
-(단원 끝에 작성 — 답변은 직접)
+> 답변은 직접 작성. 작성 후 Claude에게 검토 요청.
+
+1. AI에게 일을 맡길 때 **좋은 프롬프트**의 조건은? stylink 예시로 설명 (빈칸 4개, 목적지만, 이유까지)
+   - 내 답:
+2. AI가 **없는 메서드를 지어내거나** 구조를 착각하는 걸 어떻게 막나? (조사 먼저, 멈추는 지점)
+   - 내 답:
+3. **컨텍스트 윈도우**를 차지하는 것은 무엇이고, 긴 작업 세션은 어떻게 관리하나? (4가지 칸, clear vs compact, 두 번 실패하면 clear)
+   - 내 답:
+4. 팀에서 AI 규칙 파일(CLAUDE.md)을 어떻게 관리하나? **규칙이 묻히거나 충돌하는 문제**는? (층 나누기, 짧게, 경로만, 부탁 vs 강제)
+   - 내 답:
+5. 금액에 **double 대신 BigDecimal**을 쓴 이유와 대가는? long·Money 값 객체 대안과 비교
+   - 내 답:
+6. AI가 만든 코드에서 **중요한 규칙이 지켜지는지 어떻게 보장**하나? (CLAUDE.md는 부탁 → 테스트·정적 분석·hook으로 강제)
+   - 내 답:
 
 ---
 
 ## 새로 나온 용어
 
-[glossary.md](glossary.md) 참고. 1회차: SPEC(요구사항 문서), Living Documentation(살아 있는 문서), Conventional Commits, `@` 파일 참조, Single Source of Truth(단일 원본) / 2회차: Hallucination(환각), Separation of Duties(직무 분리), Context Window(컨텍스트 창), Auto-compact(자동 요약), Context Rot(컨텍스트 부패), `/clear`, `/compact`, `/rewind`, `/context`, `CLAUDE.local.md`, `.claude/rules/`(경로별 규칙), Auto Memory(자동 메모리)
+[glossary.md](glossary.md) 참고. 1회차: SPEC(요구사항 문서), Living Documentation(살아 있는 문서), Conventional Commits, `@` 파일 참조, Single Source of Truth(단일 원본) / 2회차: Hallucination(환각), Separation of Duties(직무 분리), Context Window(컨텍스트 창), Auto-compact(자동 요약), Context Rot(컨텍스트 부패), `/clear`, `/compact`, `/rewind`, `/context`, `CLAUDE.local.md`, `.claude/rules/`(경로별 규칙), Auto Memory(자동 메모리) / 3회차: Static Analysis(정적 분석), Value Object(값 객체)
 
 ---
 

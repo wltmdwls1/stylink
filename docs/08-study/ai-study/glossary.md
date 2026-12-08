@@ -56,6 +56,8 @@
 - **`CLAUDE.local.md`** — 나만 쓰는 이 프로젝트 전용 지침. gitignore에 넣음 (B1)
 - **`.claude/rules/`(경로별 규칙)** — 머리말 `paths:`에 맞는 파일을 만질 때만 로드되는 규칙 파일 모음. 파일 이름은 자유 (B1)
 - **Auto Memory(자동 메모리)** — Claude가 스스로 적는 프로젝트별 노트(`~/.claude/projects/<프로젝트>/memory/`). `MEMORY.md` 앞 200줄만 시작 때 로드 (B1)
+- **Static Analysis(정적 분석)** — 코드를 실행하지 않고 패턴을 검사해 규칙 위반을 찾는 것. 예: BigDecimal에 `equals` 쓰면 빌드 실패 (B1)
+- **Value Object(값 객체)** — 값 자체로 같음을 판단하는 작은 클래스. 예: Money가 scale·반올림·비교를 안에서 처리해 함정을 구조로 막음 (B1)
 
 ## 에이전트·도구
 
