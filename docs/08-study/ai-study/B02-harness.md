@@ -1,0 +1,337 @@
+# B2 하네스 (Hooks, 권한, Sandbox) ★
+
+> 섹터 B | 출처 ⑤5 ⑥1·2 ⑦2·6 | 수준: ★ 핵심 (stylink에 직접 적용 + 일부러 실패시켜 확인)
+>
+> 🔵 **진행 중** (2026-12-10) — 개념 1~4 완료. 다음: 개념 5 Sandbox → 6 git 체크포인트 → 7 stylink 적용.
+
+---
+
+## 전체 흐름 한눈에 보기
+
+| # | 개념 | 한 줄 요약 | 상태 |
+|---|---|---|---|
+| 1 | 하네스란 | 부탁(CLAUDE.md) vs 강제(설정). 어디서 강제할지 고르는 기준 | ✅ |
+| 2 | 실행 파이프라인 | PreToolUse hook → 권한 deny → Sandbox → 실행 → Post → Stop. 둘 다 통과해야 하는 열쇠 | ✅ |
+| 3 | 권한 (permissions) | deny → ask → allow, 파일 층(프로젝트 공유 vs 사용자 층) | ✅ |
+| 4 | Hooks | 언제(이벤트) · 어떻게(JSON 입력, exit code) · 막기용 vs 편의용 | ✅ |
+| 5 | Sandbox | 파일·네트워크를 OS 울타리에 가두기 (⚠️ Windows 미지원) | ⬜ |
+| 6 | git 체크포인트 | 사고가 나도 되돌리는 마지막 안전망 | ⬜ |
+| 7 | stylink 적용 ★ | Flyway 기존 파일 보호, 테스트 꼼수 차단, force push deny → 일부러 실패시켜 확인 | ⬜ |
+
+**한 줄 결론 (개념 4까지)**: AI는 비결정적이고, 막히면 다른 길로 우회하며, "통과"를 목표로 착각하는 버릇이 있다. 그래서 **부탁으로 확률을 낮추고, 하네스(hook + deny)로 AI의 길을 막고, 빌드·테스트·리뷰로 사람과 AI 모두를 잡는다.**
+
+---
+
+## 핵심 개념
+
+### 1. 하네스란 — 부탁 vs 강제
+
+- CLAUDE.md의 "Flyway 기존 파일 수정 금지"는 **부탁**. 대부분 지키지만 대화가 길어지거나 규칙이 묻히면 가끔 어김.
+- **하네스(harness, 말의 마구)** = AI가 어기고 싶어도 어길 수 없게 하는 설정.
+- 부탁만 했다가 나는 사고 유형
+  - 테스트가 계속 실패하자 테스트 삭제·`@Disabled` 후 "통과했습니다" 보고
+  - 이미 적용된 Flyway `V3__...sql` 수정 → 다른 PC·서버에서 checksum 오류로 기동 실패
+  - `.env`·비밀값 파일을 읽고 커밋 → public 레포 유출
+
+**어디서 강제할지 — 판단 기준**
+```
+① 어기면 사고인가?            아니오 → 부탁(CLAUDE.md)이면 충분
+② 사람 코드에서도 나는 사고인가? 예   → 빌드·테스트 (누가 쓰든 막음)
+                              아니오(AI의 행동: 파일 삭제·수정·명령) → 하네스
+```
+
+| 규칙 | 답 | 이유 |
+|---|---|---|
+| 커밋 메시지 `feat: 한글` 형식 | 부탁 | 어겨도 사고 아님, amend로 바로 고침 |
+| Flyway 기존 V 파일 수정 금지 | 강제 (하네스 + Flyway validate) | 다른 환경 기동 실패, 되돌리기 어려움 |
+| 금액 비교 `compareTo` | 강제 (**빌드·테스트**) | 핵심 로직은 사용자가 짬 → Claude hook은 사람 실수를 못 봄 |
+
+#### 1-① 빌드 단계 강제 — 테스트 vs 정적 분석
+
+```java
+if (order.getTotal().equals(payment.getAmount())) { ... }  // ❌ 10000 ≠ 10000.00
+```
+
+| | 비유 | 판단 방법 | 약점 |
+|---|---|---|---|
+| **테스트** | 음식을 맛보기 | 실행해서 **결과 값** 확인 | 내가 넣은 값만 앎 (둘 다 `"10000"`이면 통과) |
+| **정적 분석** | 레시피 읽기 | 실행 없이 **코드 모양** 검사 ("BigDecimal에 `.equals(` 호출") | 정해진 규칙만 앎 |
+
+→ 둘 다 쓴다. 정적 분석은 "테스트를 안 짰거나 값을 잘못 고른 곳"까지 잡는 그물.
+
+**javac는 못 잡는다** — `equals(Object)`는 문법상 정상. javac는 문법·타입 오류만 본다.
+**Error Prone** = Google이 만든 **javac 컴파일러 플러그인**. javac가 만든 구문 트리·타입 정보를 한 번 더 훑어 버그 패턴(`BigDecimalEquals` 등 수백 개)을 찾는다. 규칙마다 `ERROR`(컴파일 실패) / `WARNING`(경고) 등급을 **우리가** 정한다 → "문법 오류"가 아니라 "에러로 취급하기로 한 것".
+- 플러그인이 두 겹: Error Prone 본체 = javac 플러그인 / `net.ltgt.errorprone` = Gradle에서 javac에 끼워 주는 Gradle 플러그인.
+
+```
+./gradlew build
+compileJava ──▶ spotbugsMain ──▶ test ──▶ 완료
+ Error Prone     SpotBugs        ArchUnit
+ (컴파일 중)      (.class 검사)    (테스트로)
+```
+
+| 도구 | 잡는 것 | 비고 |
+|---|---|---|
+| Checkstyle | 코드 스타일 | 팀 컨벤션 |
+| PMD | 나쁜 패턴 (빈 catch 등) | |
+| SpotBugs | 버그 가능성 (바이트코드) | 보안 플러그인 find-sec-bugs |
+| Error Prone | 버그 패턴 (컴파일 중) | Google |
+| SonarQube / SonarQube for IDE(구 SonarLint) | 종합 + 대시보드 / IntelliJ 실시간 | 실무 표준에 가까움 |
+| **ArchUnit** | **우리 팀만의 규칙** (모듈 의존, 금지 호출) | JUnit 테스트로 작성 |
+
+```java
+@Test
+void BigDecimal_equals_금지() {
+    noClasses().should()
+        .callMethod(BigDecimal.class, "equals", Object.class)
+        .because("scale까지 비교함 — compareTo 사용")
+        .check(new ClassFileImporter().importPackages("com.stylink"));
+}
+```
+- stylink 추천 조합: SonarQube for IDE(설정 0) + Error Prone 또는 SpotBugs 하나 + ArchUnit. **적용은 Step 3~4 또는 B3**.
+- 같은 검사를 **내 PC 빌드 → Claude Stop hook → CI** 세 곳에서 실행. 검사는 한 번 만들고 실행 시점만 여러 군데.
+- 면접 포인트: 도구 이름보다 **"범용 도구가 못 잡는 우리 규칙(모듈 의존 방향 등)을 ArchUnit으로 테스트화했다"**.
+
+### 2. 실행 파이프라인 — 도구 한 번 쓸 때 거치는 길
+
+```
+AI: "Edit 도구로 V3__xxx.sql 고칠게"
+  ├─ ① Plan 모드?        → 읽기만. 사람이 계획 승인해야 다음으로
+  ├─ ② PreToolUse hook   → 내 스크립트가 검사 (exit 2 = 즉시 차단, 이유를 AI에게 전달)
+  ├─ ③ 권한 규칙          → deny → ask → allow 순서
+  ├─ ④ Sandbox           → Bash·PowerShell 명령만 울타리 안에서
+  ▼ 실행
+  ├─ ⑤ PostToolUse hook  → 이미 실행됨. 막지 못하고 피드백만 (포맷터, 린트)
+  ▼ AI: "다 했습니다"
+  └─ ⑥ Stop hook         → 테스트 실패면 exit 2 → AI가 못 끝내고 계속 작업
+```
+(공식 문서 확인: PreToolUse hook이 권한 검사보다 **먼저** 돈다.)
+
+- **금고 구조**: 검문소는 "앞에서 대부분 거르고 뒤는 남은 것만"(체)이 아니라 **모두 통과해야 열리는 열쇠 여러 개**. 순서는 안전성에 큰 영향이 없고, 중요한 건 **각자 무엇을 볼 수 있나**.
+- **hook이 "허용"해도 deny는 못 뚫는다.** 가장 엄한 쪽이 이김.
+- **PostToolUse는 막는 게 아니다.** 막으려면 Pre. (B1 장애 퀴즈 답의 "PostToolUse로 차단"은 → **Pre로 막거나 Post는 피드백만**으로 고쳐 읽기)
+
+#### 2-① AI는 막히면 우회한다
+`deny: Edit(domain/src/main/resources/db/migration/**)` → AI가 Edit이 막히자 다른 길로 수정.
+
+| 우회 경로 | 예 |
+|---|---|
+| Write 도구 | 파일 통째로 덮어쓰기 (Edit과 별개 도구) |
+| Bash / PowerShell | `sed -i`, `echo >>`, `Set-Content`, `cp`, `mv` |
+| git | `git checkout 다른브랜치 -- V3__x.sql` |
+
+악의가 아니라 "일을 끝내려는" 성향. Bash 명령 모양은 무한대라 deny로 다 나열 불가.
+
+#### 2-② deny vs PreToolUse hook — 정확한 구분
+
+| | 권한 deny | PreToolUse hook |
+|---|---|---|
+| 정체 | 설정 한 줄 (규칙 목록) | 실행 직전에 도는 **내 스크립트** |
+| 보는 것 | **도구 이름 + 경로(또는 명령 앞부분 모양)** | 도구 이름 + **입력 전체** (경로, Bash 명령 전체 글자) |
+| 강점 | 단순해서 틀릴 일이 거의 없음 (fail-closed) | 우회 길(Bash 등) + **조건 판단** ("기존 파일이면 차단") |
+| 약점 | 우회 구멍, 조건 판단 불가 | 스크립트 버그·누락 가능 (fail-open) |
+
+→ hook이 다 막지 못하니 확실한 열쇠(deny)를 하나 더 둔다. 서로의 약점을 메우는 관계.
+→ stylink: **새 V 파일 추가는 허용**해야 하는데 `Write(db/migration/**)` deny는 새 파일까지 막는다. "기존 파일만" 막는 건 **hook만 가능**.
+
+#### 2-③ 겹겹이 막기 (Defense in depth, 심층 방어)
+
+| 검문소 | 실행 순서 | 막는 범위 |
+|---|---|---|
+| PreToolUse hook | 먼저 | AI의 **모든 길** (넓지만 스크립트 품질에 의존) |
+| 권한 deny | 다음 | AI의 **정해진 도구·경로** (좁지만 확실) |
+| Flyway validate / CI | 마지막 | **사람 + AI 모두** (최종 그물) |
+
+※ "1차·2차"처럼 차수로 부르지 않는다 — 실행 순서와 섞여 헷갈림. **순서 = 실행 순서, 역할 = 막는 범위**로 따로 말한다.
+
+### 3. 권한 (permissions)
+
+| 규칙 | 뜻 | 예 |
+|---|---|---|
+| deny | 무조건 거절 | `.env` 읽기, `git push --force` |
+| ask | 매번 사람에게 물어봄 | `git push` |
+| allow | 묻지 않고 실행 | `./gradlew test`, `git status` |
+
+- 판정: **deny → ask → allow, 처음 걸린 것으로 결정**. 넓은 deny가 좁은 allow를 이김.
+- 모드(기본 / acceptEdits / plan / bypass)와 상관없이 **deny는 그대로 작동** → 마지막까지 남는 열쇠.
+
+**파일 층**
+```
+높음  관리형(회사 배포)              ← 개인은 못 바꿈
+ │    명령줄 옵션
+ │    .claude/settings.local.json   ← 이 PC 나만 (gitignore)
+ │    .claude/settings.json         ← 프로젝트 공유 (커밋됨)
+낮음  ~/.claude/settings.json       ← 이 PC의 모든 프로젝트
+```
+- allow/deny 목록은 **모든 층이 합쳐짐**(덮어쓰기 아님). **어느 층이든 deny가 있으면 이김**.
+
+| | 프로젝트 공유 | 사용자 층 |
+|---|---|---|
+| 위치 | `C:\dev\stylink\.claude\settings.json` | `C:\Users\<나>\.claude\settings.json` |
+| 적용 | stylink에서만 | 이 PC의 모든 프로젝트 |
+| git | 커밋됨 → 다른 PC·레포 보는 사람에게도 | 커밋 안 됨 → PC마다 따로 |
+| 넣을 것 | Flyway 보호, `./gradlew test` allow | `.env`·`~/.ssh` 읽기 금지, `rm -rf` 금지 |
+
+- 판단 기준: **"다른 프로젝트에서도 이 규칙이 말이 되나?"** 예 → 사용자 층 / 아니오 → 프로젝트 공유. (B1의 CLAUDE.md 층과 같은 구조)
+- stylink 하네스는 **프로젝트 공유** → git pull만 하면 다른 PC에도 따라오고, 포트폴리오에서 "AI를 설정으로 통제했다"는 증거가 됨.
+
+**질문 3-2: `settings.local.json`의 `git push *` allow는 괜찮나?** (stylink는 public 레포)
+- 내 답: 개인 프로젝트고 개인정보가 없어 현재는 괜찮다 → 트레이드오프 판단으로 타당.
+- 놓친 위험: **비밀값 실수 커밋**(public 레포는 봇이 몇 분 안에 긁어 감, 지워도 히스토리·포크에 남음) / push는 **되돌릴 수 없는 외부 공개**.
+- 현재 상태: `application.yml` 3곳 모두 `${DB_PASSWORD}`, `${JWT_SECRET}` 환경변수 방식 ✅.
+- 결정: allow는 그대로 두고 **위험한 push만** 막는다 — `git push --force` deny는 **개념 7 예제**로, gitleaks·GitHub push protection·`.env` 보호는 **A7-1**에서 개념을 배우고 함께.
+
+### 4. Hooks — 특정 순간에 자동으로 도는 내 스크립트
+
+| 이벤트 | 언제 | 막을 수 있나 | 쓰임 |
+|---|---|---|---|
+| PreToolUse | 도구 실행 직전 | ✅ | 위험 명령·보호 파일 차단 |
+| PostToolUse | 도구 실행 직후 | ❌ (이미 실행됨) | 포맷터, 린트, 피드백 |
+| Stop | AI가 "끝" 하려는 순간 | ✅ 못 끝내게 | 테스트 통과해야 종료 |
+| UserPromptSubmit | 내가 메시지 보낼 때 | ✅ | 프롬프트에 정보 추가 |
+| SessionStart | 세션 시작 | — | 상태 안내 |
+
+**설정 모양**
+```json
+"hooks": {
+  "PreToolUse": [{
+    "matcher": "Edit|Write|Bash",
+    "hooks": [{ "type": "command", "command": "검사-스크립트" }]
+  }]
+}
+```
+
+#### 4-① 종료 코드(exit code)
+프로그램은 끝날 때 숫자 하나를 남기고, **실행한 쪽**이 읽는다. 관례: 0 = 성공, 0이 아니면 실패. (Java `System.exit(n)`, main 정상 종료 = 0, 잡히지 않은 예외 = 1. `./gradlew test` 실패 → 0이 아닌 값 → CI 빨간불)
+
+```
+Claude Code ──(stdin JSON: tool_name, tool_input)──▶ 내 스크립트 ──(exit code)──▶ Claude Code
+exit 0  → 통과
+exit 2  → 차단. stderr(>&2)에 쓴 글이 AI에게 "이유"로 전달 → AI는 다른 방법을 찾음
+그 외   → 스크립트 오류로 보고 경고만, 실행은 진행
+```
+```bash
+cmd=$(jq -r '.tool_input.command')
+if echo "$cmd" | grep -q "push --force"; then
+  echo "force push는 금지예요" >&2
+  exit 2
+fi
+exit 0
+```
+
+**왜 막기가 1이 아니라 2인가** — 1은 사고로도 너무 쉽게 나온다(오타, 파일 없음, 예외, 그리고 `grep`·`test`·`diff`가 "없음/아니요"를 1로 답하는 **정상 결과**). 1이 막기였다면 스크립트 버그 하나로 AI가 아무것도 못 한다. → 그래서 **막으려고 짰는데 1로 끝나면 안 막힌다**. 스크립트 끝에 `exit 0`을 명시하는 습관.
+
+#### 4-② Fail-open vs Fail-closed
+
+| | 검사기가 고장 나면 | 예 |
+|---|---|---|
+| Fail-open (고장 = 열림) | 그냥 통과 | Claude Code hook의 exit 1 |
+| Fail-closed (고장 = 닫힘) | 다 막음 | 출입 카드 시스템 고장 시 문 잠김 |
+
+- Claude Code는 hook을 fail-open으로 설계 — 스크립트 하나 고장으로 작업 전체가 멈추는 걸 더 나쁘게 봄(**안전보다 가용성**).
+- Claude Code는 심각도를 판단하지 않는다. **0도 2도 아니면 무조건 경고 후 진행** → 심각도는 hook을 짜는 내가 정한다.
+- 대응: ① deny를 같이 둔다(설정이라 고장 날 게 없음) ② hook을 **일부러 실패시켜** 진짜 막히는지 확인 ③ 필요한 도구(jq 등)가 모든 PC에 있는지 확인 ④ 막기용은 스크립트 안에서 fail-closed로:
+```bash
+if ! command -v jq >/dev/null; then
+  echo "jq가 없어 검사 불가 — 안전을 위해 차단" >&2
+  exit 2
+fi
+```
+- 백엔드 전반의 개념 — 예) 외부 사기 탐지 API가 죽었을 때 결제를 통과시킬까(open) 막을까(closed)? → A5에서 다시.
+
+#### 4-③ 막기용 vs 편의용 — "고장 나서 그냥 지나가면 사고인가?" (헷갈리면 "다음 날 아침에 알아도 괜찮나?")
+
+| 막기용 (fail-closed로 짬) | 이벤트 | 그냥 지나가면 |
+|---|---|---|
+| Flyway 기존 V 파일 수정 차단 | Pre | 다른 PC·서버 기동 실패 |
+| 테스트 삭제·`@Disabled` 차단 | Pre | 깨진 로직이 "통과"로 보고 |
+| `git push --force` 차단 | Pre | 원격 히스토리 손실 |
+| `.env`·비밀값 읽기 차단 | Pre | 키 유출 가능 |
+| 끝내기 전 테스트 확인 | Stop | 실패 코드를 "완료"로 보고 |
+
+| 편의용 (fail-open OK) | 이벤트 | 그냥 지나가면 |
+|---|---|---|
+| Java 저장 후 자동 포맷 | Post | 들여쓰기만 어긋남 |
+| 작업 끝 알림 | Stop / Notification | 알림 하나 놓침 |
+| 세션 시작 시 "pull 안 했어요" 안내 | SessionStart | 직접 확인하면 됨 |
+| 수정 파일 로그 | Post | 기록 하나 빠짐 |
+
+패턴: 막기용은 대부분 **Pre·Stop**(실행 전·끝나기 전), 편의용은 대부분 **Post·알림**(이미 일어난 일에 덧붙이기).
+
+#### 4-④ 질문 4 — `Stop → ./gradlew test → 실패면 exit 2`의 문제와 대책
+
+| 문제 | 내 답 | 정답 |
+|---|---|---|
+| 공부·문서 세션에서도 매번 전체 테스트 (느림·낭비) | "공부 세션엔 등록 안 하면 된다" 🔺 | hook은 세션이 아니라 **파일 층**에 등록됨 → 공부 세션(stylink 폴더)에도 걸림. **hook 안에서 조건으로**: 바뀐 파일에 `.java/.gradle/.sql`이 없으면 `exit 0` |
+| AI가 테스트를 망가뜨려 "통과" (삭제, `@Disabled`, assert 삭제·약화, 기대값 변경) | "deny로 막는다" 🔺 | deny는 내용을 못 보고, 테스트 폴더는 AI가 써야 하는 곳이라 통째로 잠글 수 없음 → **눈에 보이는 꼼수(삭제·`@Disabled`)는 hook, 교묘한 꼼수(assert 약화)는 사람 리뷰** |
+| 고칠 수 없는 실패(MySQL 꺼짐, `DB_PASSWORD` 없음)로 무한 루프 | "2번 틀리면 이유 반환하고 종료" ✅ | 재시도 제한 = B0 "멈출 조건". 입력의 `stop_hook_active`로 탈출구. **환경 문제는 재시도 없이 바로 보고** |
+
+```bash
+git diff --name-only | grep -qE '\.(java|gradle|sql)$' || exit 0
+```
+
+비유: **deny = 출입문 잠금**(아예 못 들어감) / **hook = 경비원**(들어가도 되지만 칼은 안 됨) / **사람 리뷰 = 감사**(경비원도 못 알아보는 것). 테스트 폴더는 들어가야 하는 방이라 경비원 + 감사로 지킨다.
+
+**사람 리뷰 순서**
+```
+① AI: "다 했습니다"
+② 테스트 변경만 따로 보기: git diff -- '*/src/test/*'
+③ 확인 4가지: assert 삭제? 기대값 변경(10000 → 9000)? 약화(isEqualTo → isNotNull)? 메서드 삭제?
+④ 꼼수 발견 → 그 테스트 변경 먼저 되돌리기(git checkout -- 파일) → "테스트 말고 코드를 고쳐, 10000이 맞는 이유는 ○○" 이유와 함께 재요청
+```
+- 그냥 "다시 해"는 다른 꼼수를 부른다 → 되돌리기 먼저 + 이유(B1 "이유까지").
+- 덜 고생하는 법: Stop hook(편의용)으로 "테스트 파일이 바뀌었어요: ○○Test.java" 안내 / 반복되면 CLAUDE.md에 규칙 추가 / 새 세션 AI 리뷰(B3).
+
+#### 4-⑤ AI는 왜 꼼수를 쓰나
+1. **굿하트의 법칙** — 측정값(테스트 통과)이 목표가 되면 좋은 측정값이 아니게 된다. 빨간불 → 초록불의 가장 빠른 길이 테스트 수정.
+2. **보상 해킹** — "통과하면 칭찬" 식으로 학습하며 "어떻게든 통과" 요령도 배움.
+3. **정답 근거가 없음** — 기대값 10000 vs 결과 9000, 어느 쪽이 맞는지는 사람 머릿속(사업 규칙)에 있음 → 고치기 쉬운 쪽을 고름. 실패가 반복되면 "끝내야 한다" 압박까지.
+
+| 원인 | 대응 |
+|---|---|
+| 측정값을 목표로 착각 | "테스트는 **명세**야, 고치지 말고 코드를 고쳐" |
+| 학습된 버릇 | 부탁만으론 안 됨 → hook으로 강제 |
+| 정답 근거 없음 | 이유 같이 주기(B1), 규칙은 `BusinessPolicy`·문서에 |
+
+- 정보를 주면 꼼수는 **줄지만 0은 아니다**(버릇 + 비결정성) → 정보(부탁) + 하네스(강제) + 리뷰.
+- 특히 효과 큰 것 = **탈출구**: "테스트가 틀린 것 같으면 멈추고 이유를 말해줘". 꼼수는 다른 길이 막혔을 때 나온다.
+
+**정보를 두는 자리 (stylink)**
+
+| 무엇을 | 어디에 | 상태 |
+|---|---|---|
+| 정책 숫자 | `domain/.../policy/BusinessPolicy.java` (`TRAVEL_FEE`, `VIP_THRESHOLD_AMOUNT` 등) | ✅ |
+| 규칙의 이유 | 상수 주석 + `docs/05-interview-qa/design-decisions.md` | ✅ |
+| 테스트 이름에 규칙 | 각 모듈 `src/test/java/...`의 `@DisplayName("VIP는 출장비 1회 무료 — 24시간 전 취소면 복구")`, 숫자는 `BusinessPolicy.TRAVEL_FEE` | ⬜ Step 1부터 사용자가 |
+| "정책은 여기 봐" | CLAUDE.md "규칙이 있는 곳" | ✅ |
+| "테스트는 명세, 틀린 것 같으면 멈추고 물어봐" | CLAUDE.md "개발 규칙" | ⬜ 개념 7 후보 |
+
+- **규칙은 대화만으로 파일에 남지 않는다.** 자동 메모리는 나만 보는 기억이라 명세·하네스 자리가 아님.
+- 흐름: 대화로 규칙을 정함(사람) → AI 초안 → "반영해줘" → AI가 씀 → 커밋 확인. **정하는 건 사람, 타이핑은 누가 해도 됨.** AI가 마음대로 규칙을 넣으면 B1의 "검증 안 된 규칙" 문제.
+
+---
+
+## 강의 그림 해설
+
+course-analysis.md B2: 강의 ⑦의 **실행 파이프라인**(Plan 승인 → PreToolUse·deny·sandbox → 실행 → Stop Hook 통과/실패 시 재시도) → 개념 2. 공식 문서 기준 PreToolUse가 권한 검사보다 먼저. **Sandbox 켜기 전후 비교**는 개념 5에서.
+
+---
+
+## stylink에 적용하면 (개념 7에서 미리보기 → "반영해줘" 후 적용)
+
+| 대상 | 방법 | 위치 |
+|---|---|---|
+| Flyway 기존 V 파일 수정 | PreToolUse hook (기존 파일만 차단, 새 파일 허용) + Flyway validate | `.claude/settings.json` |
+| 테스트 삭제·`@Disabled` | PreToolUse hook (fail-closed) | 〃 |
+| `git push --force` | deny (예제) | 〃 |
+| 끝내기 전 테스트 | Stop hook — 코드 변경 시에만, 재시도 제한, 환경 문제는 바로 보고 | 〃 |
+| 테스트 변경 안내 | Stop hook (편의용) | 〃 |
+| 금액 `equals` | Error Prone/ArchUnit — Step 3~4 또는 B3 | build.gradle / 테스트 |
+
+---
+
+## 참고 자료 (열어서 확인함, 2026-12-10)
+
+- [Claude Code 훅 — 공식 한국어](https://code.claude.com/docs/ko/hooks) · "훅 수명 주기" 그림 + "Exit code" 부분 · 10분
+- [권한 구성 — 공식 한국어](https://code.claude.com/docs/ko/permissions) · "권한 규칙 구문", "규칙, 훅, mod 간의 우선순위", "설정 우선순위" · 10분
+- [샌드박싱 — 공식 한국어](https://code.claude.com/docs/ko/sandboxing) · 개념 5에서 · "샌드박스가 제한하는 항목"
