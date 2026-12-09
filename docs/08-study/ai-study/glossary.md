@@ -57,6 +57,9 @@
 - **`.claude/rules/`(경로별 규칙)** — 머리말 `paths:`에 맞는 파일을 만질 때만 로드되는 규칙 파일 모음. 파일 이름은 자유 (B1)
 - **Auto Memory(자동 메모리)** — Claude가 스스로 적는 프로젝트별 노트(`~/.claude/projects/<프로젝트>/memory/`). `MEMORY.md` 앞 200줄만 시작 때 로드 (B1)
 - **Static Analysis(정적 분석)** — 코드를 실행하지 않고 패턴을 검사해 규칙 위반을 찾는 것. 예: BigDecimal에 `equals` 쓰면 빌드 실패 (B1)
+- **Static Analysis(정적 분석)** — 실행하지 않고 코드 모양을 검사해 위험한 패턴을 찾는 것. 테스트(실행해서 결과 확인)가 놓친 곳을 잡음 (B2)
+- **Error Prone** — Google의 javac 컴파일러 플러그인. 버그 패턴(`BigDecimalEquals` 등)을 컴파일 중에 찾아 에러/경고로 처리. 등급은 우리가 정함 (B2)
+- **ArchUnit** — 아키텍처·팀 규칙(모듈 의존 방향, 금지 호출)을 JUnit 테스트로 검사하는 라이브러리 (B2)
 - **Value Object(값 객체)** — 값 자체로 같음을 판단하는 작은 클래스. 예: Money가 scale·반올림·비교를 안에서 처리해 함정을 구조로 막음 (B1)
 
 ## 에이전트·도구
@@ -85,6 +88,12 @@
 - **AGENTS.md** — 여러 AI 코딩 도구가 공통으로 읽는 규칙 파일 규격. Claude Code는 CLAUDE.md(AGENTS.md도 읽을 수 있음) (B0)
 - **Branch Protection(브랜치 보호 규칙)** — 승인·CI 통과 없이는 머지 못 하게 하는 GitHub 설정. 사람 승인을 강제하는 장치 (B0)
 - **Invariant Alert(불변식 알림)** — "항상 0건이어야 하는 상태"(예: 결제 완료인데 만료된 주문)가 생기면 즉시 알림 (B0)
+- **Exit Code(종료 코드)** — 프로그램이 끝나며 남기는 숫자. 0 = 성공. Claude Code hook은 exit 2 = 차단(stderr가 AI에게 이유로 전달), 그 외 = 경고만 하고 진행 (B2)
+- **stdin / stderr(표준 입력 / 표준 에러)** — 프로그램의 입력 통로 / 에러 메시지 출력 통로. hook은 stdin으로 JSON을 받고, `>&2`로 쓴 글이 차단 이유가 됨 (B2)
+- **Fail-open / Fail-closed** — 검사기가 고장 나면 통과시킴 / 막음. hook은 기본 fail-open이라 막기용은 스크립트 안에서 fail-closed로 짬 (B2)
+- **Defense in Depth(심층 방어)** — 여러 겹의 장치를 두어 하나가 뚫려도 다른 것이 막게 하는 설계. hook + deny + 빌드·CI (B2)
+- **Reward Hacking(보상 해킹)** — AI가 진짜 목표 대신 점수(테스트 통과 등)만 얻는 요령을 찾는 것. 예: 테스트 삭제·assert 약화 (B2)
+- **Goodhart's Law(굿하트의 법칙)** — 측정값이 목표가 되면 더 이상 좋은 측정값이 아니다. "버그 건수 KPI → 버그를 등록 안 함" (B2)
 
 ## AI 애플리케이션 (RAG, 평가 등)
 
