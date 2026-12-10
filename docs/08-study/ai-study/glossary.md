@@ -98,6 +98,9 @@
 - **Strict Sandbox Mode(strict 샌드박스 모드)** — 샌드박스에서 실패한 명령을 "샌드박스 없이 재시도"(`dangerouslyDisableSandbox`)하는 탈출구를 끈 상태. `sandbox.allowUnsandboxedCommands: false` (B2)
 - **Checkpoint(체크포인트) / `/rewind`** — 프롬프트마다 자동 생기는 복원 지점(= Ctrl+Z). Edit·Write로 바꾼 파일만 추적, Bash 변경·DB는 못 되돌림 → git의 대체가 아님 (B2)
 - **sed** — 파일 안 글자를 명령 한 줄로 찾아 바꾸는 리눅스 도구. `sed -i`는 파일에 바로 덮어씀 → Edit 도구를 거치지 않는 옆길이라 체크포인트·`Edit(...)` 규칙에 안 걸림 (B2)
+- **Branch Ruleset / Block force pushes(브랜치 규칙 / force push 막기)** — GitHub이 받는 쪽에서 force push(`non_fast_forward`)·브랜치 삭제를 거절. 명령 이름이 아니라 결과를 봐서 alias·`+main`으로도 우회 불가. Bypass list에 사람을 넣으면 그 사람은 통과 (B2)
+- **Checksum(체크섬, Flyway)** — 적용한 V 파일 내용의 지문. DB에 저장해 두고 기동 때 파일과 비교해 다르면 실패 → 수정을 막는 게 아니라 나중에 발견 (B2)
+- **False Positive(오탐)** — 막으면 안 되는 것을 막는 것. 글자 검사 hook이 수정이 아닌 명령까지 막는 경우 (B2)
 
 ## AI 애플리케이션 (RAG, 평가 등)
 
