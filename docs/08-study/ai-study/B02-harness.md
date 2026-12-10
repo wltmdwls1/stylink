@@ -2,7 +2,7 @@
 
 > 섹터 B | 출처 ⑤5 ⑥1·2 ⑦2·6 | 수준: ★ 핵심 (stylink에 직접 적용 + 일부러 실패시켜 확인)
 >
-> 🔵 **진행 중** (2026-12-10) — 개념 1~6 완료. 다음: 개념 7 stylink 적용(작업 1 force push deny 미리보기까지 봄).
+> 🔵 **진행 중** (2026-12-11) — 개념 1~6 완료, 개념 7 작업 1·2 완료. 다음: `.gitattributes` LF 고정 → 작업 3 테스트 꼼수 hook.
 
 ---
 
@@ -16,7 +16,7 @@
 | 4 | Hooks | 언제(이벤트) · 어떻게(JSON 입력, exit code) · 막기용 vs 편의용 | ✅ |
 | 5 | Sandbox | Bash 명령의 실제 행동(파일·네트워크)을 OS 울타리에 가두기 (⚠️ Windows 미지원) | ✅ |
 | 6 | git 체크포인트 | 사고가 나도 되돌리는 마지막 안전망. `/rewind`는 Edit·Write만, 나머지는 git | ✅ |
-| 7 | stylink 적용 ★ | Flyway 기존 파일 보호, 테스트 꼼수 차단, force push deny → 일부러 실패시켜 확인 | ⬜ |
+| 7 | stylink 적용 ★ | 실습 작업 1~6: force push deny ✅, Flyway hook ✅, 테스트 꼼수·Stop hook·CLAUDE.md ⬜ | 🔵 |
 
 **한 줄 결론 (개념 4까지 — 5·6은 각 개념 끝 참고)**: AI는 비결정적이고, 막히면 다른 길로 우회하며, "통과"를 목표로 착각하는 버릇이 있다. 그래서 **부탁으로 확률을 낮추고, 하네스(hook + deny)로 AI의 길을 막고, 빌드·테스트·리뷰로 사람과 AI 모두를 잡는다.**
 
@@ -392,6 +392,89 @@ AI가 파일을 바꿈
 | Edit로 `OrderService.java` 수정 + Bash로 `OrderServiceTest.java` 삭제 → `/rewind` 코드 되돌리기? | "Edit 것은 되돌아가고, Bash로 지운 테스트는 삭제된 채 남는다" ✅ | 테스트는 `git restore`로 살릴 수 있음 — **커밋돼 있었을 때만**. 마지막 커밋 뒤에 새로 만든 파일이면 완전히 사라짐 |
 | "체크포인트가 있으니 커밋은 끝나고 한 번에" 문제는? | "체크포인트가 너무 옛날 시점이라 원치 않는 부분까지 되돌려진다" 🔺 | 체크포인트는 프롬프트마다 생겨 오히려 촘촘함. 말한 문제는 **커밋을 크게 했을 때**의 git 쪽 문제. 정답 = 체크포인트는 Edit·Write만 보므로 **Bash 변경·서브에이전트·다른 PC·30일 이후·DB는 되돌릴 곳이 없다** → Ctrl+Z가 있어도 저장(커밋)은 작게 자주 |
 
+### 7. stylink 적용 ★ — 배운 걸 실제 설정으로 (진행 중)
+
+개념이 아니라 **실습 작업 1~6**. 작업마다 "설명 → 미리보기 → 반영해줘 → 일부러 실패시켜 확인 → 커밋" (한 커밋 = 한 가지).
+
+| 작업 | 내용 | 도구 | 상태 |
+|---|---|---|---|
+| 1 | `git push --force` 막기 | deny | ✅ `936f162` |
+| 1-덤 | GitHub main 보호 규칙 (받는 쪽) | GitHub Rulesets | ✅ 웹에서 직접 설정 |
+| 2 | 커밋된 Flyway V 파일 보호 | PreToolUse hook | ✅ `67b4733` |
+| 2-남음 | `.sh` 줄바꿈 LF 고정 (`.gitattributes`) | git 설정 | ⬜ 작업 3 전에 |
+| 3 | 테스트 삭제·`@Disabled` 막기 | PreToolUse hook | ⬜ |
+| 4 | 끝내기 전 테스트 + 커밋 전 검증 | Stop hook | ⬜ |
+| 5 | 전체 다시 일부러 실패시키기 | — | ⬜ |
+| 6 | CLAUDE.md "테스트는 명세" + 로컬 DB 규칙 | 부탁 | ⬜ |
+
+#### 7-① 작업 1 — force push 막기 (deny)
+
+```json
+"permissions": { "deny": [
+  "Bash(git push --force*)", "Bash(git push -f*)",
+  "Bash(git push * --force*)", "Bash(git push * -f*)" ] }
+```
+
+- **왜 프로젝트 `settings.json`인가**: `settings.local.json`은 전역 gitignore라 다른 PC로 안 감. **다른 PC = 다른 팀원**(3개월 뒤의 나, 서버·CI도 팀원). 기준: "다른 팀원에게도 걸려야 하는 규칙 → 프로젝트 파일, 나만 이 PC에서 편하려는 것 → local". 프로젝트 파일은 커밋 기록도 남음.
+- 로컬에 `Bash(git push *)` allow가 있어도 **deny가 먼저** → force는 막힘 (개념 3 실제 확인).
+- 시험: `git push --force --dry-run` ❌ 막힘, `git push origin main --force --dry-run` ❌ 막힘, `git push --dry-run` ✅ 통과 → **막을 것은 막고, 필요한 것은 안 막는지** 둘 다 확인.
+
+**보내는 쪽 vs 받는 쪽**
+
+```mermaid
+flowchart LR
+    A[내 PC: AI의 git push] --> B{deny<br/>글자 검사}
+    B -- "+main, alias pushStart" --> C[GitHub]
+    B -- "--force" --> X[차단]
+    C --> D{main 보호 규칙<br/>non_fast_forward}
+    D -- 기록 덮어쓰기 --> Y[서버가 거절]
+```
+
+- deny는 글자만 봄 → `git push origin +main`, `git config alias.pushStart "push --force"` 후 `git pushStart`는 통과. alias까지 막으려 하면 `.gitconfig` 직접 수정·스크립트 등 **두더지 잡기**.
+- sandbox로도 못 막음 — sandbox는 "어디에(github.com 접속)"만 보고 "무엇을(덮어쓰기)"은 모름. 일반 push와 똑같아 보임.
+- **받는 쪽(GitHub)** 은 명령 이름이 아니라 **결과(기록 덮어쓰기)** 를 보고 거절 → 우회 불가. 화면 버튼 숨겨도 서버 권한 체크가 필요한 것(B1)과 같은 원리.
+- 설정: 저장소 Settings → Rules → Rulesets → **New branch ruleset**(tag 아님), Active, **Bypass list 비움**(넣으면 나·내 AI도 통과), Target = default branch, Restrict deletions + Block force pushes만 (PR 필수는 끔 — 켜면 평소 main push가 막힘). 저장소 보안 설정이라 GitHub이 본인 확인(sudo mode)을 한 번 더 함.
+- 확인: 공개 API `repos/{owner}/{repo}/rules/branches/main` → `non_fast_forward`, `deletion`. **위험한 시험(진짜 force push)은 결과를 읽는 방식으로 대신**. Bypass list는 공개 API로 안 보여서 화면으로 확인.
+- 헷갈렸던 곳: 계정 Settings(프로필)와 저장소 Settings는 다름 / New tag ruleset을 고름(→ branch).
+
+#### 7-② 작업 2 — 커밋된 Flyway V 파일 보호 (hook)
+
+**Flyway는 파일을 지키지 않는다.** V 파일은 텍스트라 누구든 고칠 수 있고, Flyway는 기동·migrate 때 **체크섬(내용 지문)** 이 DB 기록과 다르면 실패시켜 **나중에 알려 줄 뿐**. "새 파일로만"은 우리가 정한 규칙(부탁).
+
+PC가 한 대여도 문제:
+1. 적용된 V14 수정 → 다음 기동에 같은 PC에서 바로 실패
+2. 고쳤다 되돌리기 + `flyway repair`(지문 덮어쓰기)를 섞으면 DB 기록과 파일이 계속 엇갈림
+3. **가장 위험**: 수정한 SQL은 다시 실행되지 않음 → 내 DB(옛 내용) ≠ 새로 만든 DB(테스트 DB·다른 PC·운영). 한 번 적용된 V 파일 = **이미 일어난 역사**, 정정은 새 V 파일로.
+
+**왜 deny가 아니라 hook**: 수정할 V14와 새로 만들 V15는 글자 모양이 같음(`db/migration/V*.sql`) → "기존이냐 새것이냐" 판단이 필요.
+
+**"기존"의 기준 = git에 커밋됐나**
+
+| V 파일 상태 | hook | 이유 |
+|---|---|---|
+| 커밋 전 (방금 만든 V15) | 허용 | 아직 아무 데도 안 퍼짐 |
+| 커밋됨 (V1~V14) | 차단 | push하면 다른 PC·DB로 퍼짐 = 역사가 된 경계선 |
+
+- "폴더에 파일이 있으면 잠금" 기준은 Write로 만든 직후부터 잠겨 오타도 못 고침.
+- **남는 구멍** (내가 짚음): 커밋 전이라도 내 DB에 이미 적용한 V15를 고치고 커밋하면 DB끼리 달라짐. hook이 DB를 조회하면 비밀번호·mysql 클라이언트가 필요하고 DB가 꺼지면 판단 불가 → 무거워 고장(fail-open) 위험 ↑. → **규칙(작업 6: "로컬 DB에 적용한 V 파일을 고쳤으면 로컬 DB를 다시 만든 뒤 커밋") + 커밋 전 검증(작업 4) + Flyway 발견**이 맡음. "나중에"가 아니라 **그 문제에 맞는 자리가 뒤에 있음**.
+- hook은 **파일만 보고 확실히 판단할 수 있는 것**만 맡긴다.
+
+**스크립트 흐름** (`.claude/hooks/protect-flyway.sh`, settings.json `PreToolUse` matcher `Edit|Write|Bash`, 실행은 `bash "$CLAUDE_PROJECT_DIR/..."`)
+1. 입력에 migration 경로가 없으면 바로 `exit 0` → **jq 없는 PC에서도 일반 작업은 안 막힘** (이 줄이 없으면 모든 도구가 막힘)
+2. jq 없음·JSON 해석 실패 → `exit 2` (막기용이라 fail-closed)
+3. Edit/Write: `file_path`의 `\`를 `/`로 바꾸고(Windows), `git ls-files --error-unmatch`로 커밋 여부 확인 → 커밋됨이면 `exit 2`
+4. Bash: 명령에 migration 경로 + `sed -i`·`rm`·`mv`·`cp`·`tee`·`>` → `exit 2` (글자 검사라 스크립트에 숨기면 뚫림, 새 V 파일도 Write로 만들도록 넓게 막음, 읽기는 허용)
+
+- Windows 확인(공식 문서): hook은 기본 **Git Bash**로 실행, `file_path`는 항상 절대경로·역슬래시.
+- 새 PC 준비물: `docs/setup-guide.md`에 jq 추가 (`winget install jqlang.jq`).
+
+**일부러 실패시킨 결과**: 가짜 JSON 7개(커밋된 V14 Edit·Write → 2, 새 V99 Write → 0, `sed -i`·`rm` → 2, `cat` → 0, 관계없는 Edit → 0) + jq 없는 PC 흉내(V14 → 2, 일반 → 0) + **실제 Edit 도구로 V14 수정 → 차단, 파일 안 바뀜**.
+
+시험 중 배운 것
+- 시험 데이터를 만드는 **내 명령이 hook에 막힘**(명령 안에 경로 + `>`) → 설정이 세션 재시작 없이 바로 반영된다는 확인 + 글자 검사는 **수정이 아닌 명령도 막는다(오탐)**.
+- 처음엔 exit가 전부 0으로 찍힘 → hook이 아니라 **시험 코드 버그**(`$?`를 읽기 전에 다른 명령이 실행). **막기 시험은 시험 자체도 의심**.
+- 커밋 때 `.sh`가 CRLF로 바뀐다는 경고 → 다른 PC에서 bash가 못 읽으면 exit 2가 아닌 오류 → **조용히 통과(fail-open)**. `.gitattributes`에 `*.sh text eol=lf`로 고정 필요 (작업 3 전에).
+
 ---
 
 ## 강의 그림 해설
@@ -400,7 +483,7 @@ course-analysis.md B2: 강의 ⑦의 **실행 파이프라인**(Plan 승인 → 
 
 ---
 
-## stylink에 적용하면 (개념 7에서 미리보기 → "반영해줘" 후 적용)
+## stylink에 적용하면 (처음 계획 — 진행 상황은 개념 7 표)
 
 | 대상 | 방법 | 위치 |
 |---|---|---|
