@@ -94,6 +94,10 @@
 - **Defense in Depth(심층 방어)** — 여러 겹의 장치를 두어 하나가 뚫려도 다른 것이 막게 하는 설계. hook + deny + 빌드·CI (B2)
 - **Reward Hacking(보상 해킹)** — AI가 진짜 목표 대신 점수(테스트 통과 등)만 얻는 요령을 찾는 것. 예: 테스트 삭제·assert 약화 (B2)
 - **Goodhart's Law(굿하트의 법칙)** — 측정값이 목표가 되면 더 이상 좋은 측정값이 아니다. "버그 건수 KPI → 버그를 등록 안 함" (B2)
+- **Sandbox 적용 범위(갇힘 / 안 갇힘)** — "갇힌다" = 울타리(샌드박스) 안에서 실행. Bash·PowerShell 명령과 하위 프로세스만 갇히고, Read/Edit/Write·WebFetch·MCP·hook 스크립트는 밖 → 권한 규칙이 맡음. 네이티브 Windows 미지원 (B2)
+- **Strict Sandbox Mode(strict 샌드박스 모드)** — 샌드박스에서 실패한 명령을 "샌드박스 없이 재시도"(`dangerouslyDisableSandbox`)하는 탈출구를 끈 상태. `sandbox.allowUnsandboxedCommands: false` (B2)
+- **Checkpoint(체크포인트) / `/rewind`** — 프롬프트마다 자동 생기는 복원 지점(= Ctrl+Z). Edit·Write로 바꾼 파일만 추적, Bash 변경·DB는 못 되돌림 → git의 대체가 아님 (B2)
+- **sed** — 파일 안 글자를 명령 한 줄로 찾아 바꾸는 리눅스 도구. `sed -i`는 파일에 바로 덮어씀 → Edit 도구를 거치지 않는 옆길이라 체크포인트·`Edit(...)` 규칙에 안 걸림 (B2)
 
 ## AI 애플리케이션 (RAG, 평가 등)
 

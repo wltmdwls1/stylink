@@ -49,7 +49,7 @@
 ### 1단계 — 기초와 도구
 - [x] B0 AI 전체 지도와 용어 ✅ (2026-12-07 완료, 노트 `ai-study/B00-ai-map.md` — 면접 답변은 직접 작성 예정)
 - [x] B1 프롬프트·컨텍스트 엔지니어링 ✅ (2026-12-09 완료, 노트 `ai-study/B01-prompt-context.md` — 면접 답변은 직접 작성 예정)
-- [ ] B2 하네스 (Hooks, 권한, Sandbox) ★ ← 🔵 진행 중 (12-10 개념 1~4 완료, 다음 개념 5 Sandbox — 노트 `ai-study/B02-harness.md`) → stylink에 hook·권한 설정 (테스트 삭제·Flyway 기존 파일 수정 막기 등)
+- [ ] B2 하네스 (Hooks, 권한, Sandbox) ★ ← 🔵 진행 중 (12-10 개념 1~6 완료, 다음 개념 7 stylink 적용 — 노트 `ai-study/B02-harness.md`) → stylink에 hook·권한 설정 (테스트 삭제·Flyway 기존 파일 수정 막기 등)
 - [ ] B3 검증 루프·AI 리뷰 ★ → Step 1부터 내 코드 검증 흐름으로 사용
 - [ ] A7-1 개인정보·인증 보안 기본 → Step 1 직전 (A7 나머지는 4단계 그대로, 2026-12-08 추가)
 
