@@ -14,6 +14,7 @@ DB는 컴퓨터마다 로컬 MySQL을 두고, 스키마는 Flyway 마이그레�
 | Git | 최신 | |
 | IntelliJ | 최신 | |
 | Claude Code | 최신 | 선택 |
+| jq | 최신 | Claude Code를 쓰면 필수 — Flyway 보호 hook이 사용 (`winget install jqlang.jq`). 없으면 migration 관련 작업이 차단됨 |
 
 ---
 
