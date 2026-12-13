@@ -49,7 +49,7 @@
 ### 1단계 — 기초와 도구
 - [x] B0 AI 전체 지도와 용어 ✅ (2026-12-07 완료, 노트 `ai-study/B00-ai-map.md` — 면접 답변은 직접 작성 예정)
 - [x] B1 프롬프트·컨텍스트 엔지니어링 ✅ (2026-12-09 완료, 노트 `ai-study/B01-prompt-context.md` — 면접 답변은 직접 작성 예정)
-- [ ] B2 하네스 (Hooks, 권한, Sandbox) ★ ← 🔵 진행 중 (12-13 개념 1~6 완료, 개념 7 작업 1 force push deny·2 Flyway hook·2-남음 `.gitattributes`·3 테스트 꼼수 hook·4 Stop hook·4-남음 Flyway 검증 논의(DB 조회 hook 안 만듦, 층 고르기 지도 정리) 완료, 다음 작업 5 전체 재시험 + 구멍 수정 — 노트 `ai-study/B02-harness.md`) → stylink에 hook·권한 설정 (테스트 삭제·Flyway 기존 파일 수정 막기 등)
+- [ ] B2 하네스 (Hooks, 권한, Sandbox) ★ ← 🔵 진행 중 (12-13 개념 1~6 완료, 개념 7 작업 1 force push deny·2 Flyway hook·2-남음 `.gitattributes`·3 테스트 꼼수 hook·4 Stop hook·4-남음 Flyway 검증 논의(DB 조회 hook 안 만듦, 층 고르기 지도 정리)·5 재시험 중 1~4(Flyway hook PowerShell·checkout/restore 차단, CRLF 확인, Stop hook 한글 깨짐, mysql ask) 완료, 다음 작업 5 결과 확인 겹(push된 V 파일 변화) → 작업 6 CLAUDE.md — 노트 `ai-study/B02-harness.md`) → stylink에 hook·권한 설정 (테스트 삭제·Flyway 기존 파일 수정 막기 등)
 - [ ] B3 검증 루프·AI 리뷰 ★ → Step 1부터 내 코드 검증 흐름으로 사용
 - [ ] A7-1 개인정보·인증 보안 기본 → Step 1 직전 (A7 나머지는 4단계 그대로, 2026-12-08 추가)
 

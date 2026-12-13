@@ -2,7 +2,7 @@
 
 > 섹터 B | 출처 ⑤5 ⑥1·2 ⑦2·6 | 수준: ★ 핵심 (stylink에 직접 적용 + 일부러 실패시켜 확인)
 >
-> 🔵 **진행 중** (2026-12-13) — 개념 1~6 완료, 개념 7 작업 1~4·4-남음(논의) 완료. 다음: 작업 5 전체 재시험 + 구멍 수정.
+> 🔵 **진행 중** (2026-12-13) — 개념 1~6 완료, 개념 7 작업 1~4·4-남음(논의)·5의 1~4(Flyway hook 구멍·CRLF 확인·한글 깨짐·mysql ask) 완료. 다음: 작업 5 남은 것 = 결과 확인 겹(push된 V 파일 변화 확인) → 작업 6 CLAUDE.md.
 
 ---
 
@@ -16,7 +16,7 @@
 | 4 | Hooks | 언제(이벤트) · 어떻게(JSON 입력, exit code) · 막기용 vs 편의용 | ✅ |
 | 5 | Sandbox | Bash 명령의 실제 행동(파일·네트워크)을 OS 울타리에 가두기 (⚠️ Windows 미지원) | ✅ |
 | 6 | git 체크포인트 | 사고가 나도 되돌리는 마지막 안전망. `/rewind`는 Edit·Write만, 나머지는 git | ✅ |
-| 7 | stylink 적용 ★ | 실습 작업 1~6: force push deny ✅, Flyway hook ✅, LF 고정 ✅, 테스트 꼼수 hook ✅, Stop hook ✅, Flyway 검증(논의로 결론) ✅, 재시험·CLAUDE.md ⬜ | 🔵 |
+| 7 | stylink 적용 ★ | 실습 작업 1~6: force push deny ✅, Flyway hook ✅, LF 고정 ✅, 테스트 꼼수 hook ✅, Stop hook ✅, Flyway 검증(논의로 결론) ✅, 재시험 🔵(1~4 ✅, 결과 확인 겹 ⬜), CLAUDE.md ⬜ | 🔵 |
 
 **한 줄 결론 (개념 4까지 — 5·6은 각 개념 끝 참고)**: AI는 비결정적이고, 막히면 다른 길로 우회하며, "통과"를 목표로 착각하는 버릇이 있다. 그래서 **부탁으로 확률을 낮추고, 하네스(hook + deny)로 AI의 길을 막고, 빌드·테스트·리뷰로 사람과 AI 모두를 잡는다.**
 
@@ -754,6 +754,96 @@ DB 조회 hook은 비밀번호·DB 켜짐이 필요하고 고장 나면 조용�
 "Bash 명령에 `flyway_schema_history`+`UPDATE`가 있으면 차단"을 넣어도: `fix.sql`을 Write → `mysql < fix.sql` 하면 명령 글자에 둘 다 없어 **뚫림**. hook은 판단하지 않고 받은 글자만 본다. Write 내용(`tool_input.content`)을 보거나 hook이 파일을 직접 열게 고쳐도, 변수에 나눠 담기·Java 코드로 접속·base64 등 **같은 결과로 가는 글자는 끝이 없다**(`-x test`와 같은 구조). → hook은 **흔한 길을 싸게** 막는 용도, 끝까지는 **결과를 보는 층**(Stop·사람)이나 **능력을 없애는 층**(계정 권한).
 
 **헷갈렸던 점**: repair 후 "커밋·push" (→ 기록표는 DB 안, git에 없음) / "지금 막히나"를 "막을 수 있는 층"으로 답함((가) deny — 지금 deny는 force push뿐, deny는 내용을 못 봄) / `fix.sql`을 hook이 "새 sql로 판단" (→ 판단 없이 글자만) / PostToolUse는 못 바꾼다 (→ 취소를 못 할 뿐, 스크립트가 파일을 고칠 순 있음 — 내 표현 "못 되돌림"이 헷갈리게 함). **잘한 점**: 로컬은 V15만 되돌리면 되지 않나 의심 / 데이터가 많고 규칙이 걸린 경우를 먼저 물음 / expand-contract를 설명 없이 거의 스스로 그림 / "층이 서로 보완하는 것 아니냐"로 심층 방어를 스스로 연결 / PreToolUse 포맷은 결과 전이라 안 된다 정답.
+
+#### 7-⑦ 작업 5 — 전체 재시험 + 구멍 수정 (1~4 완료, 결과 확인 겹 남음)
+
+> 배경: 작업 1~4를 만들며 적어 둔 구멍을 메우는 단계. 막기용 장치는 **만든 사람이 생각한 길만** 막으므로, 다른 길(다른 도구·다른 명령 모양)로 다시 시험해 본다.
+
+**한눈에 보기 (처음 보는 사람용)**
+
+| # | 구멍 | 어떤 사고가 나나 (쉽게) | 어떻게 고쳤나 | 그래도 못 막는 건 누가 |
+|---|---|---|---|---|
+| 1 | Flyway hook이 PowerShell과 `git checkout`/`git restore`를 안 봄 | Claude가 PowerShell로 V 파일을 지우거나, git으로 V 파일을 **옛 내용으로 되돌려** push → 다른 PC 서버가 안 뜸 | matcher에 PowerShell 추가 + migration 경로에 checkout·restore·rm·mv·`Remove-Item` 등이 있으면 **전부 차단** (커밋 `ec8fa7e`) | 목록에 없는 모양(`[IO.File]::WriteAllText`, Python 등) → 결과 확인 겹(남음)·사람 리뷰 |
+| 2 | `.sh` 파일에 CRLF가 섞였을 수 있음 | 막기용 hook이 오류로 조용히 통과 | `git ls-files --eol`로 확인 → hook 3개 모두 `i/lf w/lf`, **바꿀 것 없음** | — |
+| 3 | Stop hook 실패 메시지의 한글이 깨짐 | Claude가 어떤 테스트가 실패했는지 못 읽음 | hook 안의 테스트 실행에만 `JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8` (커밋 `58ac5ff`) | — |
+| 4 | Claude가 mysql로 Flyway 기록표를 손으로 고칠 수 있음 | 서버는 뜨지만 내 DB와 다른 PC DB가 몰래 달라지고 Flyway도 못 잡음 | `Bash(*mysql*)`, `PowerShell(*mysql*)`를 **ask**(승인 창)로 (커밋 `cea7c20`) | 코드로 접속 → 작업 6 규칙(부탁) / 끝까지는 DB 계정 권한(배포 때) |
+
+용어: **matcher** = settings.json에서 hook을 어떤 도구에 걸지 정하는 칸 / **ask** = 실행 전에 사람에게 승인 창을 띄우는 권한 규칙 / **기록표**(`flyway_schema_history`) = Flyway가 "어떤 V 파일을 어떤 지문으로 적용했나" 적어 두는, 각 PC DB 안의 테이블.
+
+**① `git checkout` 정리 — 앞 칸 "어느 사진에서", 뒤 칸 "무엇을"**
+
+커밋 = 그 순간 프로젝트 전체를 찍은 사진(`.git` 안에 쌓임). checkout = 그 사진을 꺼내 **작업 폴더에 덮어씀**. 쿼리를 실행하거나 커밋을 만들지는 않는다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `git checkout change` | change 브랜치로 이동 (폴더가 그 브랜치 사진이 됨, 섞이지 않음) |
+| `git checkout -- V15.sql` | V15 하나를 **마지막 커밋** 내용으로 덮어씀 = 고친 것 버리기 (소스트리 "폐기") |
+| `git checkout HEAD~3 -- V15.sql` | V15 하나를 **3커밋 전** 내용으로 덮어씀, 브랜치는 그대로 |
+| `git checkout HEAD~3` (파일 없음) | 프로젝트 전체가 3커밋 전으로 → detached HEAD |
+
+- `--` = "여기부터 파일 경로"라는 구분선. 앞 칸 생략 = 마지막 커밋, 뒤 칸 생략 = 전체.
+- Git 2.23부터 둘로 나뉨: 브랜치 이동 = `git switch`, 파일 꺼내기 = `git restore` → **restore도 checkout ②와 같은 위험**.
+- **커밋 안 한 수정은 어느 브랜치에도 속하지 않고 폴더에 떠 있다** → 브랜치를 옮기면 따라감(파일이 두 브랜치에서 같을 때. 다르면 Git이 이동 거부). 임시 폴더에서 확인: main에서 `a=999`로 고치고 change로 이동 → 폴더는 `a=999`, change 커밋 속은 `a=1`. 실무 실수: 엉뚱한 브랜치에 커밋 → 옮기기 전 `git status`, 필요하면 `git stash`.
+- V 파일에 적용하면: `git checkout HEAD~3 -- V15` = **Edit로 V15를 옛 내용으로 고친 것과 결과가 같다.** 다른 건 글자 모양뿐 → 글자 검사 hook이 놓친 이유.
+
+**② A안 vs B안 — 뜻을 글자로 쫓으면 끝이 없다**
+
+| | A안: 전부 차단 ✅ 채택 | B안: 옛 커밋 지정만 차단 |
+|---|---|---|
+| 규칙 | migration 경로 + `git checkout`/`git restore` 글자 → 차단 | "옛 사진 지정" 모양(예: `--` 앞에 무언가)만 차단 |
+| `git checkout HEAD~3 -- V15` | 차단 | 차단 |
+| `git restore --source=HEAD~3 V15` / `-s HEAD~3` / `git checkout abc1234 V15` | 차단 | **뚫림** (모르는 모양) |
+| `git checkout -- V15` (무해) | 차단 (오탐) | 통과 |
+
+- B안이 뚫리는 이유: "옛 커밋 지정"이라는 **뜻**을 **글자 모양**으로 바꿔 찾아야 하는데 같은 뜻의 모양이 계속 나옴(`HEAD^^^`, `main@{3}`, 태그 이름…). 규칙을 늘릴수록 고장 위험(= 조용한 통과). `-x test`(작업 3), `fix.sql`(7-⑥)과 같은 구조.
+- A안의 오탐은 사람이 메움: 메시지 "꼭 필요하면 멈추고, 사람에게 이유를 설명한 뒤 직접 실행해 달라고 요청". **오탐을 메우는 겹을 또 hook으로 두면** "이건 무해"를 글자로 판단해야 해서 B안 문제가 돌아옴 → 그 겹은 사람.
+- 추가로 추천한 겹(**남음**): 끝내기 전에 "이미 push된 V 파일이 바뀌었나"를 **결과(파일 변화)로** 확인 (`git diff --diff-filter=MDR @{u} -- <migration 폴더>`). 명령 모양과 상관없이 잡힘.
+
+**③ Stop hook 한글 깨짐 — 한 메시지 안에 인코딩 두 가지**
+
+| 메시지 부분 | 누가 씀 | '발'의 바이트 | 인코딩 |
+|---|---|---|---|
+| "테스트가 실패했어요…" | hook 스크립트 | (UTF-8) | UTF-8 |
+| `MockAuthGatewayTest > 발송한_번호로…` | Gradle 출력 | `b9 df` | **MS949** |
+
+- 원인: Java **17**은 출력 인코딩 기본값을 OS(코드 페이지 949)에서 가져옴. Java 18부터 UTF-8 기본(JEP 400). `build.gradle`의 `options.encoding = 'UTF-8'`은 **소스를 읽을 때** 설정이라 무관.
+- 해결 3안: ① hook 안에서만 `JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8` ✅ 채택 (한 줄, 문제 난 곳만) / ② `gradle.properties`로 프로젝트 전체 (범위가 너무 넓음) / ③ 테스트 결과 XML에서 읽기 (XML은 원래 UTF-8, 스크립트가 길어져 고장 위험).
+- 대가: 인코딩 설정이 다르면 Gradle 데몬이 하나 더 뜸(첫 실행 몇 초 느림).
+- 처음엔 내 Bash 화면에서 안 깨져 보여 재현이 안 된 줄 알았음 → **바이트로 비교**해서 확인. 화면은 도구가 대신 해석해 줄 수 있으니 인코딩 문제는 바이트로 본다.
+
+**④ mysql ask + DB 계정 권한**
+
+- 이 PC는 mysql이 **PATH에 없음** → Claude는 `"/c/Program Files/MySQL/…/mysql.exe"` 전체 경로로 실행 → `Bash(mysql*)`(mysql로 **시작**)는 못 잡음 → 앞에도 `*`.
+- 3가지 안: 안 넣음(작업 6 규칙만) / `Bash(mysql*)`(사실상 효과 없음) / **`Bash(*mysql*)` + `PowerShell(*mysql*)`** ✅ 채택.
+- 승인 피로는 **얼마나 자주 뜨나**로 정해짐 — stylink는 JPA로 DB를 다뤄서 Claude가 mysql을 쓸 일이 드묾 → 드문 창은 경보로서 의미가 있음. 자주 뜨면 그때 낮춤(쓰면서 조정).
+- **기록표 UPDATE는 A PC의 DB만 바꾼다** — 기록표는 git이 아니라 각 PC DB 안. B PC는 그대로 → 두 PC 모두 서버는 뜨는데 테이블이 다르고, 기록표가 "같다"고 해서 Flyway가 영영 못 잡음.
+- **끝까지 막는 층 = 최소 권한(DB 계정 나누기)**, stylink는 방향만·배포(C 단원) 때 적용:
+
+  | 계정 | 쓰는 쪽 | 권한 |
+  |---|---|---|
+  | `stylink_flyway` | Flyway (서버 켤 때 migration) | DDL + 기록표 읽기·쓰기 |
+  | `stylink_app` | 서버가 돌며 데이터 저장 | **업무 테이블 데이터만 CRUD**, 기록표 권한 없음 |
+  | root | 사람, 급할 때만 | 전부 |
+
+  - Spring Boot: `spring.datasource.username`(앱) / `spring.flyway.user`(Flyway) 따로.
+  - MySQL은 `stylink.*`로 준 권한에서 테이블 하나만 빼는 게 기본 설정에서 안 됨 → 테이블마다 GRANT.
+  - 핵심은 **Claude가 어떤 열쇠를 갖고 있나** — Flyway 비밀번호는 IntelliJ 실행 설정에만 두고 셸 환경변수엔 앱 계정만 → 어떤 글자·코드로 접속해도 DB가 거절(`UPDATE command denied`).
+  - 지금 stylink는 fo-api·bo-api·batch 모두 `root` + `${DB_PASSWORD}` 하나.
+
+| 겹 | 맡는 것 |
+|---|---|
+| ask 규칙 | 흔한 길: Claude가 mysql을 직접 실행 → 사람이 확인 |
+| 작업 6 규칙 | "validate 오류면 repair·검증 끄기·기록표 수정 금지 → 멈추고 보고" (시도 자체를 줄임, 부탁) |
+| DB 계정 권한 | 끝까지 막기 (능력을 없앰) |
+
+**일부러 실패시킨 결과**
+- 가짜 입력 21개(임시 폴더) 모두 기대대로: 차단 13(PowerShell `Remove-Item`·`del`·`Set-Content`·`Move-Item`, checkout·restore 변형 6개, `git rm`, `rm`, `>`) / 통과 8(`cat`, `Get-Content`, `git log`, `git diff`, `Get-ChildItem`, migration 없는 `git checkout main`·`Remove-Item`, `./gradlew test`).
+- 실제 도구: PowerShell `Remove-Item …V10… -WhatIf` → 차단 / `git restore --source=HEAD~1 …V10…` → 차단 / `Get-ChildItem` → 통과.
+- Stop hook: `CODE_LENGTH` 6 → 5로 고장 낸 채 끝내려 하자 재시도 1/2로 멈춰 세움, 메시지 속 한글 테스트 이름 정상 → 원상복구.
+- mysql: 전체 경로 `mysql.exe --version` → **자동 모드인데도 승인 창이 뜸**(ask가 자동 모드보다 우선) → 사용자가 거절.
+- 시험 중 내 hook에 또 오탐 2번: `cp` + `ls …migration`을 한 줄에, `src/test` 경로 + `2>/dev/null`을 한 줄에 → 명령을 나누거나 Grep 도구로.
+
+**헷갈렸던 점**: (나) checkout을 "쿼리를 실행해 버린다"로 봄(→ 파일 내용만 바뀜, 쿼리는 서버 켤 때) / checkout 뒤엔 브랜치 이름만 온다고 봄(→ `--` 뒤 파일 경로도) / 브랜치 이동이 "바뀐 내용을 들고 간다"는 내 표현(→ **내 표 표현 문제**: "바뀐 파일" = 두 브랜치 사이에 다른 파일) / 커밋 안 한 수정이 따라간다는 것 / B안 질문에 "3개 전으로 돌려 달라는 거니 막겠지"(→ hook은 뜻이 아니라 글자 규칙만, `fix.sql`과 같은 지점) / mysql이 이미 허용돼 있다고 봄(→ 허용 목록에 없음) / 기록표 UPDATE로 "A·B가 똑같이 업데이트"(→ 기록표는 각 PC DB 안) / 기록표가 무엇인지. **내 실수**: 커밋 안 한 새 V16을 `git restore`로 되돌리는 질문(→ 커밋된 적 없어 되돌아갈 내용이 없음, 질문 자체가 틀림) / 앱 계정에 기록표 "읽기만"(→ 읽기도 필요 없음). **잘한 점**: A안을 고르며 "무해한 것은 다른 겹으로 보완"을 스스로 제안 / 추천을 직접 물어 판단 근거를 확인 / ③ ask를 고르면서 "비집고 들어오는 건 DB에서 막는 방법"을 먼저 물음(능력을 없애는 층으로 스스로 연결).
 
 ---
 
