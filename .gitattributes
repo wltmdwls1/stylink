@@ -1,0 +1,2 @@
+# hook 스크립트는 bash가 읽으므로 항상 LF (CRLF면 hook이 오류로 조용히 통과됨 = fail-open)
+*.sh text eol=lf
