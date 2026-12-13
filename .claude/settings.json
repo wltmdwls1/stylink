@@ -17,6 +17,15 @@
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-flyway.sh\""
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-tests.sh\""
+          }
+        ]
       }
     ]
   }
