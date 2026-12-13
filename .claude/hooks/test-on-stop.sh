@@ -28,8 +28,9 @@ changed=$( { git diff --name-only "$base"; git ls-files --others --exclude-stand
 echo "$changed" | grep -qE '\.(java|gradle|sql)$' || exit 0
 
 # 4) 옛날 결과를 지우고 테스트 실행
+#    Java 17 + 한국어 Windows는 출력이 MS949 → hook 메시지(UTF-8)와 섞여 한글이 깨짐 → 이 실행만 UTF-8로
 log=$(mktemp)
-./gradlew cleanTest test --console=plain >"$log" 2>&1; rc=$?
+JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" ./gradlew cleanTest test --console=plain >"$log" 2>&1; rc=$?
 
 # 5) 실행된 테스트 수 vs 소스의 테스트 표시 수 (enabled=false, exclude 대비)
 ran=0
