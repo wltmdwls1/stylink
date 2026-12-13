@@ -101,6 +101,10 @@
 - **Branch Ruleset / Block force pushes(브랜치 규칙 / force push 막기)** — GitHub이 받는 쪽에서 force push(`non_fast_forward`)·브랜치 삭제를 거절. 명령 이름이 아니라 결과를 봐서 alias·`+main`으로도 우회 불가. Bypass list에 사람을 넣으면 그 사람은 통과 (B2)
 - **Checksum(체크섬, Flyway)** — 적용한 V 파일 내용의 지문. DB에 저장해 두고 기동 때 파일과 비교해 다르면 실패 → 수정을 막는 게 아니라 나중에 발견 (B2)
 - **False Positive(오탐)** — 막으면 안 되는 것을 막는 것. 글자 검사 hook이 수정이 아닌 명령까지 막는 경우 (B2)
+- **jq** — JSON에서 값만 꺼내는 터미널 도구 (Jackson `readTree` 비슷). hook이 Claude Code가 보낸 JSON에서 `tool_name`·`file_path`·`command`를 꺼냄. jq는 읽기만, 막을지 판단은 hook의 if문 (B2)
+- **LF / CRLF(줄바꿈 문자)** — 리눅스·맥은 `\n`(LF), Windows는 `\r\n`(CRLF). bash는 CRLF 스크립트의 `\r`을 명령 일부로 읽어 오류 → 막기용 hook이면 조용히 통과(fail-open) (B2)
+- **작업 폴더 / 로컬 저장소(working tree / `.git`)** — 둘 다 내 PC. 작업 폴더 = 실제로 열고 고치는 파일(hook도 이걸로 실행), `.git` = 커밋 기록 복사본. 줄바꿈 변환은 둘 사이(커밋·checkout)에서만 일어남. `git ls-files --eol`의 `i/` = `.git` 쪽, `w/` = 작업 폴더 쪽 (B2)
+- **core.autocrlf / `.gitattributes`** — autocrlf = PC별 Git 설정(Windows 기본 true: 꺼낼 때 CRLF, 넣을 때 LF). `.gitattributes` = 저장소에 커밋되는 파일별 규칙이라 PC 설정보다 우선. `*.sh text eol=lf`면 클론·풀·체크아웃 때부터 LF로 씀. 이미 폴더에 있던 파일은 안 바꿈 → 지우고 다시 checkout (B2)
 
 ## AI 애플리케이션 (RAG, 평가 등)
 
