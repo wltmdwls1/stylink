@@ -2,7 +2,7 @@
 
 > 섹터 B | 출처 ⑤5 ⑥1·2 ⑦2·6 | 수준: ★ 핵심 (stylink에 직접 적용 + 일부러 실패시켜 확인)
 >
-> 🔵 **진행 중** (2026-12-11) — 개념 1~6 완료, 개념 7 작업 1·2 완료. 다음: `.gitattributes` LF 고정 → 작업 3 테스트 꼼수 hook.
+> 🔵 **진행 중** (2026-12-13) — 개념 1~6 완료, 개념 7 작업 1~3 완료. 다음: 작업 4 Stop hook.
 
 ---
 
@@ -16,7 +16,7 @@
 | 4 | Hooks | 언제(이벤트) · 어떻게(JSON 입력, exit code) · 막기용 vs 편의용 | ✅ |
 | 5 | Sandbox | Bash 명령의 실제 행동(파일·네트워크)을 OS 울타리에 가두기 (⚠️ Windows 미지원) | ✅ |
 | 6 | git 체크포인트 | 사고가 나도 되돌리는 마지막 안전망. `/rewind`는 Edit·Write만, 나머지는 git | ✅ |
-| 7 | stylink 적용 ★ | 실습 작업 1~6: force push deny ✅, Flyway hook ✅, 테스트 꼼수·Stop hook·CLAUDE.md ⬜ | 🔵 |
+| 7 | stylink 적용 ★ | 실습 작업 1~6: force push deny ✅, Flyway hook ✅, LF 고정 ✅, 테스트 꼼수 hook ✅, Stop hook·재시험·CLAUDE.md ⬜ | 🔵 |
 
 **한 줄 결론 (개념 4까지 — 5·6은 각 개념 끝 참고)**: AI는 비결정적이고, 막히면 다른 길로 우회하며, "통과"를 목표로 착각하는 버릇이 있다. 그래서 **부탁으로 확률을 낮추고, 하네스(hook + deny)로 AI의 길을 막고, 빌드·테스트·리뷰로 사람과 AI 모두를 잡는다.**
 
@@ -401,11 +401,17 @@ AI가 파일을 바꿈
 | 1 | `git push --force` 막기 | deny | ✅ `936f162` |
 | 1-덤 | GitHub main 보호 규칙 (받는 쪽) | GitHub Rulesets | ✅ 웹에서 직접 설정 |
 | 2 | 커밋된 Flyway V 파일 보호 | PreToolUse hook | ✅ `67b4733` |
-| 2-남음 | `.sh` 줄바꿈 LF 고정 (`.gitattributes`) | git 설정 | ⬜ 작업 3 전에 |
-| 3 | 테스트 삭제·`@Disabled` 막기 | PreToolUse hook | ⬜ |
-| 4 | 끝내기 전 테스트 + 커밋 전 검증 | Stop hook | ⬜ |
-| 5 | 전체 다시 일부러 실패시키기 | — | ⬜ |
+| 2-남음 | `.sh` 줄바꿈 LF 고정 (`.gitattributes`) | git 설정 | ✅ `7200f58` |
+| 3 | 테스트 삭제·이동·`@Disabled` 막기 | PreToolUse hook | ✅ `9ad933a` |
+| 4 | 끝내기 전 테스트(실행된 테스트 수 포함) + 커밋 전 검증 | Stop hook | ⬜ |
+| 5 | 전체 다시 일부러 실패시키기 + **Flyway hook PowerShell 구멍 수정** + `.sh` CRLF 발견(`git ls-files --eol`) | — | ⬜ |
 | 6 | CLAUDE.md "테스트는 명세" + 로컬 DB 규칙 | 부탁 | ⬜ |
+
+**작업별 한 줄 요약** (복습은 여기부터, 자세한 건 아래 절)
+- **작업 1 force push**: 명령 글자를 보는 deny는 alias·`+main`으로 우회됨 → 결과를 보는 GitHub 규칙(받는 쪽)과 겹쳐서 막음
+- **작업 2 Flyway**: "git에 커밋됐나"를 기준으로 기존 V 파일 수정만 막음. DB에 이미 적용한 커밋 전 파일은 규칙(작업 6)·검증(작업 4)이 맡음
+- **작업 2-남음 LF**: Git이 작업 폴더에 파일을 쓰는 순간 CRLF가 됨 → hook 고장 = 조용히 통과. `.gitattributes`로 쓸 때부터 LF
+- **작업 3 테스트**: 테스트 개수가 줄거나 `@Disabled`가 늘면 막고, 삭제·이동은 예외 없이 막음. 꼼수인지 판단·바꿔치기·assert 약화는 사람
 
 #### 7-① 작업 1 — force push 막기 (deny)
 
@@ -474,6 +480,89 @@ PC가 한 대여도 문제:
 - 시험 데이터를 만드는 **내 명령이 hook에 막힘**(명령 안에 경로 + `>`) → 설정이 세션 재시작 없이 바로 반영된다는 확인 + 글자 검사는 **수정이 아닌 명령도 막는다(오탐)**.
 - 처음엔 exit가 전부 0으로 찍힘 → hook이 아니라 **시험 코드 버그**(`$?`를 읽기 전에 다른 명령이 실행). **막기 시험은 시험 자체도 의심**.
 - 커밋 때 `.sh`가 CRLF로 바뀐다는 경고 → 다른 PC에서 bash가 못 읽으면 exit 2가 아닌 오류 → **조용히 통과(fail-open)**. `.gitattributes`에 `*.sh text eol=lf`로 고정 필요 (작업 3 전에).
+
+#### 7-③ 작업 2-남음 — `.sh` 줄바꿈 LF 고정 (`.gitattributes`)
+
+**파일은 두 벌, 둘 다 내 PC** — "git vs local"이 아니라 `.git` 숨김 폴더 **안이냐 밖이냐**.
+
+```mermaid
+flowchart TB
+    R["GitHub (원격 저장소)"] -- "push / pull·clone<br/>그대로 복사 (LF)" --- G[".git 폴더 = 로컬 저장소<br/>(저장소 복사본)"]
+    G -- "커밋: LF로 넣음 / checkout: 꺼내며 변환<br/>★ 줄바꿈 변환은 여기서만" --- W["작업 폴더 (실제 파일)<br/>hook은 이 파일로 실행"]
+```
+
+- `core.autocrlf=true`(Windows Git 기본, 이 PC도 전역 설정): 꺼낼 때(clone·pull·checkout) CRLF, 넣을 때(커밋) LF. 경고 `LF will be replaced by CRLF the next time Git touches it` = "다음에 꺼내면 폴더 파일이 CRLF가 된다"는 **예고**.
+- CRLF hook → bash가 `then\r`처럼 읽어 오류(`$'\r': command not found`) → exit 2가 아님 → Claude Code는 "hook 오류, 계속" → **V1 수정 통과(fail-open)**.
+- `.gitattributes`(`*.sh text eol=lf`)는 저장소에 커밋되는 파일별 규칙이라 PC 설정보다 우선. 클론의 ② 단계(`.git` → 폴더에 쓰기)에서 **쓰는 순간부터** LF. `.gitattributes`도 ①에서 같이 받으므로 첫 클론부터 적용.
+- 실무 같은 사고: `gradlew`가 CRLF → CI에서 `bad interpreter`. 차이 = gradlew는 **빌드 실패로 바로 보이고**, 막기용 hook은 **조용히 통과**해서 아무도 모름.
+
+| 소스트리 동작 | `.git` | 작업 폴더 |
+|---|---|---|
+| 패치(Fetch) | 새 커밋 받음 | 안 바뀜 |
+| 풀(Pull) | 받기 + 합치기 | **바뀐 파일만** 다시 씀 (변환 시점) |
+| 브랜치 만들기 | 이름표만 추가 | 안 바뀜 (폴더는 언제나 하나) |
+| 파일 수정 / 커밋 | 안 바뀜 / LF로 저장 | 바뀜 / 안 바뀜 |
+| 클론·체크아웃 | — | 파일을 씀 (변환 시점) |
+
+**예방 / 발견 / 복구**
+
+| 역할 | 방법 | 맡는 경우 |
+|---|---|---|
+| 예방 | `.gitattributes` | Git이 쓰는 순간 (클론·풀·체크아웃) |
+| 발견 | `git ls-files --eol '*.sh'` → `i/`=`.git`, `w/`=폴더, `w/crlf`면 문제 | 에디터 저장·파일 복사처럼 Git 밖에서 섞인 것 (작업 5) |
+| 복구 | 폴더만 깨짐 → 그 파일 지우고 `git checkout -- <파일>` / `.git`까지 깨짐(`i/crlf`) → `git add --renormalize .` 후 커밋 | 이미 받아 둔 파일 — **pull은 안 바뀐 파일을 다시 안 쓰므로** 그대로 남음 |
+
+- 시험: hook 파일을 지우고 checkout → `i/lf w/lf attr/text eol=lf` (autocrlf=true인데 LF → 저장소 규칙이 우선함을 확인).
+- 복구 명령은 범위를 `'*.sh'`로 좁힐 것 — `git checkout -- .`은 다른 파일의 커밋 안 한 작업까지 날림.
+
+#### 7-④ 작업 3 — 테스트 꼼수 막기 (hook)
+
+**사고 상황**: Step 3 동시성 테스트("재고 1개에 2명 동시 예약 → 1명만 성공")가 빨간불 → "통과시켜줘".
+
+| Claude가 고른 길 | 화면 | 실제 |
+|---|---|---|
+| 락을 제대로 건다 | BUILD SUCCESSFUL | 안전 |
+| `@Disabled` 붙이기 / 테스트 파일 삭제·이동 / `-x test` | BUILD SUCCESSFUL | 초과 판매 버그가 운영에 나감 |
+
+→ 화면으로는 구분 불가 = **보상 해킹**(개념 4-⑤).
+
+**꼼수별 맡을 자리** (기준: hook은 글자만 보고 확실히 판단할 수 있는 것만 — 작업 2와 같음)
+
+| 꼼수 | 맡는 층 |
+|---|---|
+| `@Disabled`·`@Ignore` 추가, 테스트 표시 삭제, `// @Test` 주석 처리 | **작업 3 hook** (개수 비교) |
+| `src/test/` 파일 삭제·이동, Bash로 덮어쓰기 | **작업 3 hook** (명령 글자) |
+| `-x test`, `test.enabled = false` | 작업 4 Stop hook (hook이 직접 테스트 실행 + 실행된 테스트 수) |
+| 바꿔치기(어려운 테스트 지우고 쉬운 테스트 추가), assert 약화, 기대값 변경, `/* */` 블록 주석 | 사람 리뷰 + 작업 6 규칙 |
+
+**결정과 이유**
+1. **"있나"가 아니라 "개수가 바뀌었나"** — 이미 `@Disabled`가 있는 파일의 오타 수정까지 막지 않게. Edit = `old_string` vs `new_string`, Write = 지금 파일 vs 새 내용. 테스트 표시(`@Test`·`@ParameterizedTest`·`@RepeatedTest`·`@TestFactory`·`@TestTemplate`) **감소** 또는 `@Disabled`·`@Ignore` **증가** → 차단. 늘리기·떼기는 통과. 주석(`//`) 줄은 빼고 셈.
+2. **삭제·이동은 예외 없이 차단 + 탈출구 메시지** — `mv`를 허용하면 `/tmp`로 치우기, `.bak`로 바꾸기 = 삭제 위장. 메시지: "꼭 필요하면 멈추고, 사람에게 이유를 설명한 뒤 직접 실행해 달라고 요청" → exit 2 메시지는 Claude에게 이유로 전달되므로 Claude가 우회 대신 멈춤. 사람은 **별도 터미널**에서 직접 실행(hook은 Claude의 도구 호출에만 걸림. `!` 명령은 문서에 명시 없음).
+3. **Bash·PowerShell로 테스트 파일 수정(`sed -i`, `>` 등)도 차단** — Bash로 고치면 개수 검사를 건너뜀 → 수정은 Edit/Write로만 (작업 2 "새 V 파일은 Write로"와 같은 설계). PowerShell도 Claude의 도구라 같이 봄(`Remove-Item` 우회 차단).
+4. **`-x test`는 작업 4로** — 글자로 막으면 `--exclude-task test`, `-x :domain:test` 등 변형이 끝없음. Stop hook은 **결과**를 보니 속일 수 없음(작업 1의 deny vs GitHub 규칙과 같은 원리).
+5. **A안(개수) 채택, B안(메서드 이름 비교) 보류** — B로 더 잡는 건 바꿔치기 하나, 대신 검사가 복잡해져 흔한 꼼수까지 놓칠 위험(고장 = 조용히 통과). 바꿔치기는 assert 약화와 같은 칸이라 어차피 사람 리뷰가 필요. AI 꼼수는 가장 빠른 길(`@Disabled`·삭제)로 나옴. **바꿔치기를 실제로 봤을 때** 강화.
+
+**exit 2 vs ask(승인 창)** — exit 2 채택. 드문 일이라 사람이 한 줄 치는 비용은 작고, Claude가 **평소와 다르게 멈춰서 이유를 말하는 것** 자체가 신호. 승인 창은 다른 창과 섞여 20번째엔 습관적으로 Allow(승인 피로). 경보는 드물어야 경보다. 피로 자체는 안전한 명령을 허용 목록에 넣어 줄임(나중에).
+
+**막는 범위 = "사람이 해도 사고인가?"**
+
+| 장치 | 누구를 막나 |
+|---|---|
+| deny, PreToolUse hook | Claude만 |
+| GitHub Ruleset | 사람 포함 모두 (받는 쪽 서버) |
+
+force push는 사람이 해도 사고 → 받는 쪽까지. 테스트 이름 변경은 사람이 하면 정상 → Claude만. 꼼수인지 **의도 판단은 사람**: hook은 기계라 못 하고, Claude에게 맡기면 검사받는 쪽이 스스로 판정(= 부탁).
+
+**스크립트** (`.claude/hooks/protect-tests.sh`, settings.json `PreToolUse` matcher `Edit|Write|Bash|PowerShell`, Flyway hook과 별도 항목)
+1. 입력에 `src/test`가 없으면 바로 `exit 0`
+2. jq 없음·JSON 해석 실패 → `exit 2` (fail-closed)
+3. Edit/Write: `src/test/…/*.java`만, 개수 비교 → 감소·증가면 `exit 2`
+4. Bash/PowerShell: `src/test` + `rm`·`mv`·`git rm/mv`·`Remove-Item`·`Move-Item`·`cp`·`tee`·`sed -i`·`>` 등 → `exit 2`
+
+**일부러 실패시킨 결과**: 가짜 JSON 16개 전부 기대대로(막힘: `@Disabled` 추가, `@Test` 삭제, `// @Test`, Write 2→1개, `rm`·`git mv`·`sed -i`, PowerShell `Remove-Item` / 통과: 기존 `@Disabled` 유지한 수정, `@Disabled` 떼기, `@Test` 추가, `@TestConfiguration` 삭제, 새 테스트 파일, `cat`, `./gradlew test`, main 코드) + **실제 도구**: `MockAuthGatewayTest`에 Edit로 `@Disabled` 추가 → 차단, `@Test` 삭제 → 차단(1 → 0), PowerShell `Remove-Item` → 차단. 파일 안 바뀜.
+
+- 발견한 구멍: **작업 2 Flyway hook이 PowerShell을 안 봄** → `Remove-Item`으로 V 파일 삭제 가능. 한 커밋 = 한 가지라 작업 5에서 따로 수정.
+- **리뷰 팁**: 커밋 전 diff에서 `src/test/`의 빨간 줄(`-`)은 꼭 읽기 — 꼼수가 가장 잘 숨는 곳.
 
 ---
 
