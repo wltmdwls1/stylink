@@ -26,12 +26,17 @@ if [[ "$tool" == "Edit" || "$tool" == "Write" ]]; then
   exit 0
 fi
 
-# 4) 길 B: Bash → migration 경로 + 수정 명령이 같이 있으면 차단
-if [[ "$tool" == "Bash" ]]; then
+# 4) 길 B: Bash / PowerShell → migration 경로 + 수정 명령이 같이 있으면 차단
+#    git checkout / restore 는 옛 커밋 지정 여부와 상관없이 전부 차단 (A안 — 모양을 쫓지 않음)
+if [[ "$tool" == "Bash" || "$tool" == "PowerShell" ]]; then
   cmd=$(echo "$input" | jq -r '.tool_input.command')
-  if echo "$cmd" | grep -qE 'db/migration' && \
-     echo "$cmd" | grep -qE '(sed|perl) +-i|(^|[ ;&|])(rm|mv|cp|tee|truncate)( |$)|>'; then
-    echo "Bash로 migration 폴더를 수정할 수 없어요. 새 V 파일은 Write 도구로 만드세요." >&2
+  cmd="${cmd//\\//}"                                 # PowerShell 역슬래시 경로 → /
+  edit_pat='(sed|perl) +-i|>'
+  edit_pat+='|(^|[ ;&|(])(rm|mv|cp|tee|truncate|del|erase|ri|rd|rmdir|move|copy|mi|cpi|ni|sc|ac)( |$)'
+  edit_pat+='|git +(checkout|restore|rm|mv)( |$)'
+  edit_pat+='|remove-item|move-item|copy-item|rename-item|new-item|set-content|add-content|clear-content|out-file'
+  if echo "$cmd" | grep -qiE 'db/+migration' && echo "$cmd" | grep -qiE "$edit_pat"; then
+    echo "명령으로 migration 폴더를 바꿀 수 없어요 (삭제·이동·덮어쓰기·git checkout/restore 포함). 새 V 파일은 Write 도구로 만드세요. 꼭 필요하면 멈추고, 사람에게 이유를 설명한 뒤 직접 실행해 달라고 요청하세요." >&2
     exit 2
   fi
 fi
