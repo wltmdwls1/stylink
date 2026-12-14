@@ -105,6 +105,8 @@
 - **LF / CRLF(줄바꿈 문자)** — 리눅스·맥은 `\n`(LF), Windows는 `\r\n`(CRLF). bash는 CRLF 스크립트의 `\r`을 명령 일부로 읽어 오류 → 막기용 hook이면 조용히 통과(fail-open) (B2)
 - **작업 폴더 / 로컬 저장소(working tree / `.git`)** — 둘 다 내 PC. 작업 폴더 = 실제로 열고 고치는 파일(hook도 이걸로 실행), `.git` = 커밋 기록 복사본. 줄바꿈 변환은 둘 사이(커밋·checkout)에서만 일어남. `git ls-files --eol`의 `i/` = `.git` 쪽, `w/` = 작업 폴더 쪽 (B2)
 - **core.autocrlf / `.gitattributes`** — autocrlf = PC별 Git 설정(Windows 기본 true: 꺼낼 때 CRLF, 넣을 때 LF). `.gitattributes` = 저장소에 커밋되는 파일별 규칙이라 PC 설정보다 우선. `*.sh text eol=lf`면 클론·풀·체크아웃 때부터 LF로 씀. 이미 폴더에 있던 파일은 안 바꿈 → 지우고 다시 checkout (B2)
+- **`@{u}` (upstream)** — 지금 브랜치와 짝지어진 원격 브랜치(stylink main → `origin/main`). GitHub 실시간이 아니라 내 `.git` 안의 **책갈피**로, push·fetch·pull 때만 움직임. `git diff @{u}` = "push된 상태와 지금 폴더 비교"(커밋했든 안 했든 잡힘). 한 번도 push 안 한 새 브랜치엔 없음 (B2)
+- **core.safecrlf** — autocrlf 줄바꿈 변환 경고("LF will be replaced by CRLF")를 낼지 정하는 설정. `git -c core.safecrlf=false …`로 그 명령에서만 끔. `2>/dev/null`은 진짜 오류까지 숨겨 fail-open이 되니 대신 이걸로 (B2)
 - **git checkout / restore(파일 꺼내기)** — 커밋(사진)에서 꺼내 작업 폴더에 덮어씀. 뒤에 브랜치 이름 = 브랜치 이동(`git switch`), `-- 파일` = 그 파일만 덮어씀(`git restore`). 앞 칸 = 어느 사진(생략 시 마지막 커밋), 뒤 칸 = 무엇을(생략 시 전체). 쿼리 실행·커밋 생성 없음 (B2)
 - **Detached HEAD** — 브랜치가 아니라 특정 커밋으로 이동한 상태(`git checkout HEAD~3`). 이 상태로 커밋하면 브랜치에 안 붙어 잃어버리기 쉬움 (B2)
 - **떠 있는 수정 / git stash** — 커밋 안 한 수정은 어느 브랜치에도 속하지 않아 브랜치를 옮기면 따라감(파일이 다르면 Git이 이동 거부). `git stash` = 잠깐 치워 두기(소스트리 "보관") (B2)
