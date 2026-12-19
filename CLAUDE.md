@@ -197,7 +197,7 @@ batch   ──┘
 ---
 
 ## 학습 (docs/08-study)
-- `summaries/` — 김영한 강의 요약 (완료, 개발 중 참고용)
+- 김영한 강의 요약 (완료, 개발 중 참고용) — 저작권 때문에 **비공개 메모리 저장소** `~/.claude/projects/C--dev-stylink/memory/study-summaries/`에 보관 (공개 레포에 올리지 않기)
 - `curriculum.md` — 자체 커리큘럼 (설계/AI 활용/인프라/AI 앱). "커리큘럼 이어서 하자" → 이 파일의 진도부터 확인
 - `course-analysis.md` — 참고 강의 7개 소개문·그림 분석, 단원별로 다룰 그림·사례
 

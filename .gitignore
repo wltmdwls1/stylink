@@ -38,5 +38,5 @@ replay_pid*
 docs/08-study/**/*.pdf
 docs/08-study/**/*.PDF
 
-# 강의 텍스트 추출본 (로컬 전용, 저작권 보호)
-docs/08-study/summaries/_raw/
+# 강의 요약 (저작권 보호 — 비공개 메모리 저장소 study-summaries/로 옮김, 다시 올리지 않기)
+docs/08-study/summaries/
