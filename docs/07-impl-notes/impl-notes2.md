@@ -173,7 +173,7 @@ AuthVerifyResult: VERIFIED / MISMATCH / EXPIRED / NOT_REQUESTED / TOO_MANY_ATTEM
 | 8 | diff 확인(테스트 파일 변경 표시 포함) → 머지 | 사람 | 되돌리기 어려운 반영 |
 
 - AI에게 반복을 맡길 때: 테스트 파일은 고치지 않음, 최대 3번, 같은 실패 2번이면 멈추고 보고, 커밋하지 말고 바뀐 파일 요약을 남김.
-- 자세한 이유: `docs/08-study/ai-study/B03-verification.md` (B3 노트, 작성 중)
+- 자세한 이유: `docs/08-study/ai-study/B03-verification-loop.md`
 
 ### Step 1: 회원/인증
 **왜 먼저?** JWT 로그인 완성 전엔 인증 필요한 API를 Swagger로 테스트 불가
