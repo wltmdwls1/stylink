@@ -106,6 +106,8 @@
 - **작업 폴더 / 로컬 저장소(working tree / `.git`)** — 둘 다 내 PC. 작업 폴더 = 실제로 열고 고치는 파일(hook도 이걸로 실행), `.git` = 커밋 기록 복사본. 줄바꿈 변환은 둘 사이(커밋·checkout)에서만 일어남. `git ls-files --eol`의 `i/` = `.git` 쪽, `w/` = 작업 폴더 쪽 (B2)
 - **core.autocrlf / `.gitattributes`** — autocrlf = PC별 Git 설정(Windows 기본 true: 꺼낼 때 CRLF, 넣을 때 LF). `.gitattributes` = 저장소에 커밋되는 파일별 규칙이라 PC 설정보다 우선. `*.sh text eol=lf`면 클론·풀·체크아웃 때부터 LF로 씀. 이미 폴더에 있던 파일은 안 바꿈 → 지우고 다시 checkout (B2)
 - **`@{u}` (upstream)** — 지금 브랜치와 짝지어진 원격 브랜치(stylink main → `origin/main`). GitHub 실시간이 아니라 내 `.git` 안의 **책갈피**로, push·fetch·pull 때만 움직임. `git diff @{u}` = "push된 상태와 지금 폴더 비교"(커밋했든 안 했든 잡힘). 한 번도 push 안 한 새 브랜치엔 없음 (B2)
+- **CI (Continuous Integration, 지속적 통합)** — 코드를 자주 조금씩 main에 합치고, 합칠 때마다 깨끗한 컴퓨터에서 **커밋된 것만** 받아 자동 빌드·테스트. "내 PC에선 되는데"(add 안 한 새 파일 등)와 "따로는 되는데 합치면 깨짐"을 잡음. 도구는 GitHub Actions·Jenkins 등. push 자체는 내용을 검사하지 않음 → "PR로만 + CI 통과 필수" 규칙으로 **병합 때** 막음(pull 때 검사가 아님) (B3 맛보기)
+- **CD (Continuous Delivery/Deployment)** — CI를 통과한 결과를 자동으로 배포까지. 보통 CI/CD로 묶어 부름 (C4)
 - **core.safecrlf** — autocrlf 줄바꿈 변환 경고("LF will be replaced by CRLF")를 낼지 정하는 설정. `git -c core.safecrlf=false …`로 그 명령에서만 끔. `2>/dev/null`은 진짜 오류까지 숨겨 fail-open이 되니 대신 이걸로 (B2)
 - **git checkout / restore(파일 꺼내기)** — 커밋(사진)에서 꺼내 작업 폴더에 덮어씀. 뒤에 브랜치 이름 = 브랜치 이동(`git switch`), `-- 파일` = 그 파일만 덮어씀(`git restore`). 앞 칸 = 어느 사진(생략 시 마지막 커밋), 뒤 칸 = 무엇을(생략 시 전체). 쿼리 실행·커밋 생성 없음 (B2)
 - **Detached HEAD** — 브랜치가 아니라 특정 커밋으로 이동한 상태(`git checkout HEAD~3`). 이 상태로 커밋하면 브랜치에 안 붙어 잃어버리기 쉬움 (B2)

@@ -50,7 +50,7 @@
 - [x] B0 AI 전체 지도와 용어 ✅ (2026-12-07 완료, 노트 `ai-study/B00-ai-map.md` — 면접 답변은 직접 작성 예정)
 - [x] B1 프롬프트·컨텍스트 엔지니어링 ✅ (2026-12-09 완료, 노트 `ai-study/B01-prompt-context.md` — 면접 답변은 직접 작성 예정)
 - [ ] B2 하네스 (Hooks, 권한, Sandbox) ★ ← 🔵 진행 중 (12-15 작업 5 결과 확인 겹(push된 V 파일 변경을 끝내기 전 Stop hook으로 확인, e563471)까지 작업 5 완료, 다음 작업 6 CLAUDE.md / 12-13 개념 1~6 완료, 개념 7 작업 1 force push deny·2 Flyway hook·2-남음 `.gitattributes`·3 테스트 꼼수 hook·4 Stop hook·4-남음 Flyway 검증 논의(DB 조회 hook 안 만듦, 층 고르기 지도 정리)·5 재시험 중 1~4(Flyway hook PowerShell·checkout/restore 차단, CRLF 확인, Stop hook 한글 깨짐, mysql ask) 완료, 다음 작업 5 결과 확인 겹(push된 V 파일 변화) → 작업 6 CLAUDE.md — 노트 `ai-study/B02-harness.md`) → stylink에 hook·권한 설정 (테스트 삭제·Flyway 기존 파일 수정 막기 등)
-- [ ] B3 검증 루프·AI 리뷰 ★ → Step 1부터 내 코드 검증 흐름으로 사용
+- [ ] B3 검증 루프·AI 리뷰 ★ → Step 1부터 내 코드 검증 흐름으로 사용 (+ 맛보기 2026-12-19 추가: CI에서 AI 리뷰 — main은 PR로만 + CI 테스트 통과 필수(강제) / AI 리뷰는 코멘트만(조언) / 승인 수 0(혼자라 자기 승인 불가) / `gh pr merge` deny·ask로 머지는 사람만. Actions 파일 하나 + 일부러 실패시키기까지, 본격은 B4(Actions + AI 코드 리뷰)·C4(CI/CD) — B4 내용을 앞당겨 맛보기. 확인: 테스트의 DB 의존, API 키는 사용자가 Secrets에)
 - [ ] A7-1 개인정보·인증 보안 기본 → Step 1 직전 (A7 나머지는 4단계 그대로, 2026-12-08 추가)
 
 ### 2단계 — 핵심 설계 × stylink 1차 구현 (교차)
@@ -135,7 +135,7 @@
 | B0 | AI·ML·딥러닝·생성형 AI 관계, LLM 원리(토큰·컨텍스트 윈도우·임베딩·트랜스포머·temperature·환각), 모델 종류, 프롬프팅/RAG/파인튜닝 차이, 에이전트 용어, 도구 지형 | ⑤ ⑥1 ⑦1 |
 | B1 | 프롬프트 원칙, 컨텍스트 엔지니어링, Context Rot, clear/compact, CLAUDE.md 계층·메모리 | ⑤2·3 ⑥1 ⑦3 |
 | B2 | 하네스: Hooks, permissions, Sandbox, git 체크포인트 | ⑤5 ⑥1·2 ⑦2·6 |
-| B3 | 검증 루프, 리뷰 Subagent, 자기선호 편향, Human-on-the-loop, eval | ⑤ ⑥1 ⑦4·8 |
+| B3 | 검증 루프, 리뷰 Subagent, 자기선호 편향, Human-on-the-loop, eval, (맛보기) CI — 검증 겹을 내 PC → 받는 쪽 서버로 | ⑤ ⑥1 ⑦4·8 |
 | B4 | MCP, gh CLI, GitHub Actions + AI 코드 리뷰, Playwright MCP | ⑥2·3 |
 | B5 | 토큰 비용 구조, 외부 참조 방어, 프롬프트 주입 | ⑤ ⑦5·7 |
 | B6 | Skills·Plugins 만들기, Subagent·Multi-agent는 언제 쓰나, Second Brain | ⑤4 ⑥1·2 ⑦9·10 |
