@@ -1,0 +1,24 @@
+# CI: main으로 가는 PR마다 테스트 실행 → 실패하면 머지 막힘 (Ruleset 필수 검사 "test")
+# 지금 테스트는 DB가 필요 없음 — Step 1에서 DB 테스트가 생기면 MySQL(Testcontainers 또는 서비스 컨테이너) 추가
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test --console=plain
