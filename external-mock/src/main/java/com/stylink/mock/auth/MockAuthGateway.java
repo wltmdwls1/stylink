@@ -35,7 +35,7 @@ import static com.stylink.mock.support.MaskingUtils.maskPhone;
 public class MockAuthGateway implements AuthGateway {
 
     static final int CODE_LENGTH = 6;
-    static final Duration CODE_TTL = Duration.ofMinutes(3);
+    static final Duration CODE_TTL = Duration.ofMinutes(2);
     static final int MAX_ATTEMPTS = 5;
 
     private static final int STATUS_OK = 200;
