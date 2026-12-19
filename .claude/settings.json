@@ -4,7 +4,9 @@
       "Bash(git push --force*)",
       "Bash(git push -f*)",
       "Bash(git push * --force*)",
-      "Bash(git push * -f*)"
+      "Bash(git push * -f*)",
+      "Bash(gh pr merge*)",
+      "PowerShell(gh pr merge*)"
     ],
     "ask": [
       "Bash(*mysql*)",
