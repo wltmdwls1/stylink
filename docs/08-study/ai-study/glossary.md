@@ -106,6 +106,8 @@
 - **작업 폴더 / 로컬 저장소(working tree / `.git`)** — 둘 다 내 PC. 작업 폴더 = 실제로 열고 고치는 파일(hook도 이걸로 실행), `.git` = 커밋 기록 복사본. 줄바꿈 변환은 둘 사이(커밋·checkout)에서만 일어남. `git ls-files --eol`의 `i/` = `.git` 쪽, `w/` = 작업 폴더 쪽 (B2)
 - **core.autocrlf / `.gitattributes`** — autocrlf = PC별 Git 설정(Windows 기본 true: 꺼낼 때 CRLF, 넣을 때 LF). `.gitattributes` = 저장소에 커밋되는 파일별 규칙이라 PC 설정보다 우선. `*.sh text eol=lf`면 클론·풀·체크아웃 때부터 LF로 씀. 이미 폴더에 있던 파일은 안 바꿈 → 지우고 다시 checkout (B2)
 - **`@{u}` (upstream)** — 지금 브랜치와 짝지어진 원격 브랜치(stylink main → `origin/main`). GitHub 실시간이 아니라 내 `.git` 안의 **책갈피**로, push·fetch·pull 때만 움직임. `git diff @{u}` = "push된 상태와 지금 폴더 비교"(커밋했든 안 했든 잡힘). 한 번도 push 안 한 새 브랜치엔 없음 (B2)
+- **`flyway repair`** — Flyway 기록표만 고치는 명령: 적용된 V 파일의 지문을 지금 파일 지문으로 덮어씀 + 실패 기록 삭제 + 사라진 파일 표시. **테이블은 안 바꿈** → 체크섬 오류는 사라지지만 PC마다 DB가 몰래 달라질 수 있음(알람 끄기). Claude는 쓰지 말고 멈추고 보고 (B2)
+- **하위 폴더 CLAUDE.md** — 그 폴더의 파일을 Claude가 **읽을 때** 함께 읽히는 규칙 파일(루트 CLAUDE.md는 세션마다 통째로). 그 폴더 파일을 안 읽으면 안 읽힘 → "규칙이 필요한 순간에 무엇을 읽고 있나"로 자리를 고름. 같은 규칙은 한 곳에만 (B1·B2)
 - **CI (Continuous Integration, 지속적 통합)** — 코드를 자주 조금씩 main에 합치고, 합칠 때마다 깨끗한 컴퓨터에서 **커밋된 것만** 받아 자동 빌드·테스트. "내 PC에선 되는데"(add 안 한 새 파일 등)와 "따로는 되는데 합치면 깨짐"을 잡음. 도구는 GitHub Actions·Jenkins 등. push 자체는 내용을 검사하지 않음 → "PR로만 + CI 통과 필수" 규칙으로 **병합 때** 막음(pull 때 검사가 아님) (B3 맛보기)
 - **CD (Continuous Delivery/Deployment)** — CI를 통과한 결과를 자동으로 배포까지. 보통 CI/CD로 묶어 부름 (C4)
 - **core.safecrlf** — autocrlf 줄바꿈 변환 경고("LF will be replaced by CRLF")를 낼지 정하는 설정. `git -c core.safecrlf=false …`로 그 명령에서만 끔. `2>/dev/null`은 진짜 오류까지 숨겨 fail-open이 되니 대신 이걸로 (B2)
