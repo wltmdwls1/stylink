@@ -50,7 +50,7 @@
 - [x] B0 AI 전체 지도와 용어 ✅ (2026-12-07 완료, 노트 `ai-study/B00-ai-map.md` — 면접 답변은 직접 작성 예정)
 - [x] B1 프롬프트·컨텍스트 엔지니어링 ✅ (2026-12-09 완료, 노트 `ai-study/B01-prompt-context.md` — 면접 답변은 직접 작성 예정)
 - [x] B2 하네스 (Hooks, 권한, Sandbox) ★ ✅ (2026-12-19 완료, 노트 `ai-study/B02-harness.md` — 작업 1 force push deny · 2 Flyway hook · 3 테스트 꼼수 hook · 4 Stop hook · 5 재시험 + push된 V 파일 확인 · 6 CLAUDE.md 맨 위 규칙 블록·migration 폴더 규칙·진행 이력 docs/progress.md 분리)
-- [ ] B3 검증 루프·AI 리뷰 ★ → Step 1부터 내 코드 검증 흐름으로 사용 (+ 맛보기 2026-12-19 추가: CI에서 AI 리뷰 — main은 PR로만 + CI 테스트 통과 필수(강제) / AI 리뷰는 코멘트만(조언) / 승인 수 0(혼자라 자기 승인 불가) / `gh pr merge` deny·ask로 머지는 사람만. Actions 파일 하나 + 일부러 실패시키기까지, 본격은 B4(Actions + AI 코드 리뷰)·C4(CI/CD) — B4 내용을 앞당겨 맛보기. 확인: 테스트의 DB 의존, API 키는 사용자가 Secrets에)
+- [x] B3 검증 루프·AI 리뷰 ★ ✅ (2026-12-19 완료, 노트 `ai-study/B03-verification-loop.md` — Step 공통 검증 흐름(impl-notes2.md) · 테스트 파일 변경 표시 Stop hook · CI(`test`) + Ruleset PR 필수·Rebase만 · `gh pr merge` deny · 세션당 PR 1개 · 일부러 실패(빨간불·검사 없음 둘 다 BLOCKED). AI 리뷰 코멘트 봇은 API 비용 때문에 안 함 → B4에서)
 - [ ] A7-1 개인정보·인증 보안 기본 → Step 1 직전 (A7 나머지는 4단계 그대로, 2026-12-08 추가)
 
 ### 2단계 — 핵심 설계 × stylink 1차 구현 (교차)
@@ -74,7 +74,7 @@
 ### 곁가지 학습 (개발 중 필요해서 새로 낸 길)
 | 날짜 | 주제 | 계기 (어느 Step 중) | 노트 |
 |---|---|---|---|
-| | | | |
+| (후보) | 배치 결과 감시 — 불변식 쿼리·Jenkins 알람·"안 돌았으면 알림" (현업에 바로 적용) | B3 중 현업 이야기 (테스트 없는 팀, 배치 조용한 실패) | 하게 되면 새 노트, 요약은 B03 "현업에 적용하면" |
 
 ### 3단계 — 배포와 운영
 - [ ] C2 AWS 네트워크·IAM
