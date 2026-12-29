@@ -10,6 +10,7 @@
 | A04-state-machine.md | 상태 머신 설계 |
 | A05-idempotency-outbox.md | 외부 연동 실패·멱등성·Outbox |
 | A06-event-saga.md | 이벤트·사가·대사 |
+| A07-1-privacy-auth-basics.md | 개인정보·인증 보안 기본 (Step 1 직전) |
 | A07-auth.md | 인증·인가·보안 |
 | A08-performance.md | 성능·캐시·확장 |
 | A09-realtime.md | 실시간 통신 |
