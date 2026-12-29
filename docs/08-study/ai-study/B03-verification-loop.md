@@ -305,7 +305,8 @@ Self-recognition(자기 인식) · Position Bias(순서 편향) · Verbosity Bia
 
 ---
 
-## 참고 자료
+## 참고 자료 (열어서 확인함, 2026-12-29)
 
-> 이번 세션에선 링크를 열어 확인하지 못함 → 다음 학습 세션 시작 때 열어서 확인한 것만 2~3개 추가 (지어낸 링크 금지 규칙).
-> 후보: 자기 선호 편향 논문(arXiv), GitHub Docs 한국어 "규칙 세트 정보"·"필수 상태 검사", Claude Code 공식 한국어 서브에이전트 문서.
+- [서브에이전트 — Claude Code 공식 한국어](https://code.claude.com/docs/ko/sub-agents) · "서브에이전트 파일 작성"의 `code-reviewer` 예시 · 확인할 것: 서브에이전트가 자체 컨텍스트 창에서 실행된다는 점(개념 3) · 7분
+- [규칙 세트에 사용 가능한 규칙 — GitHub Docs](https://docs.github.com/ko/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) · "Require status checks to pass before merging" (이 부분은 영어로 나옴) · 확인할 것: strict와 loose 차이(우리는 loose) · 5분
+- [LLM Evaluators Recognize and Favor Their Own Generations — arXiv, 영어](https://arxiv.org/abs/2404.13076) · 초록만 · 확인할 것: 자기 글을 알아보는 능력과 자기 선호 편향이 함께 커진다는 문장(개념 2) · 3분
