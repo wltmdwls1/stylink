@@ -31,7 +31,7 @@
 - [x] Repository 23개 (Spring Data JPA) + JpaConfig 스캔 설정 (@EntityScan / @EnableJpaRepositories)
 - [x] 테스트 실행 설정 (useJUnitPlatform + 테스트용 Lombok)
 - [x] 검증 흐름 + CI (2026-12-19, B3): Step 공통 검증 흐름(impl-notes2.md Phase B), GitHub Actions `test` + Ruleset(PR 필수·Rebase만·필수 검사), 세션당 PR 1개, 테스트 파일 변경 표시 Stop hook
-- [ ] 핵심 비즈니스 로직 구현 (사용자 담당) ← **다음 할 일**
+- [ ] 핵심 비즈니스 로직 구현 (기능 하나씩: 사용자 결정·검증, Claude 구현) ← **다음 할 일**
 - [ ] external-mock 구현체 (해당 Step 직전에 하나씩 — AuthGateway ✅, PG/배송/알림 남음)
 - [ ] API 명세서 (Swagger 병행)
 - [ ] 테스트 시나리오 정의서
