@@ -398,7 +398,7 @@ public class Member extends BaseEntity {
     @Column(name = "phone", nullable = false, length = 255)
     private String phone;
 
-    // SHA-256 해시 — 단방향, 중복체크/검색/인증용
+    // HMAC-SHA256 해시 — 단방향, 중복체크/검색/인증용
     @Column(name = "phone_hash", nullable = false, unique = true, length = 64)
     private String phoneHash;
 
@@ -1108,7 +1108,7 @@ public class Stylist extends BaseEntity {
     @Column(name = "phone", nullable = false, length = 255)
     private String phone;
 
-    // SHA-256 해시 — 단방향, 중복체크/검색/인증용
+    // HMAC-SHA256 해시 — 단방향, 중복체크/검색/인증용
     @Column(name = "phone_hash", nullable = false, unique = true, length = 64)
     private String phoneHash;
 
@@ -1397,7 +1397,7 @@ public class InboundApiLog extends BaseLogEntity {
 | `order` 테이블명 | SQL 예약어 → `@Table(name = "orders")` |
 | `@Version` | Inventory / Order / StylistSchedule — DB 직접 수정 시 `version = version + 1` 필수 |
 | 공통 Audit 칸 | JPA Auditing 자동 기록 — Service에서 세팅 금지 |
-| 전화번호 | `phone`은 AES256 암호화(복호화 가능, 화면 표시용), `phone_hash`는 SHA-256(중복체크/검색) |
+| 전화번호 | `phone`은 AES256 암호화(복호화 가능, 화면 표시용), `phone_hash`는 HMAC-SHA256(중복체크/검색, 키는 환경변수) |
 | 이력 테이블 | INSERT만 허용 (ProductHistory, OrderItem, OrderHistory, InventoryLog, Api 로그, Wishlist) |
 | ALL LAZY | 객체 참조 5개 모두 LAZY — 트랜잭션 밖 접근 시 LazyInitializationException 주의 |
 | Enum 저장 | `@Enumerated(EnumType.STRING)` + `@JdbcTypeCode(SqlTypes.VARCHAR)` — ORDINAL 사용 금지, DB는 VARCHAR (Hibernate 6.2+는 MySQL에서 DB ENUM 타입을 기대 → validate 실패 방지. DB ENUM은 값 추가마다 ALTER 필요해서 안 씀) |

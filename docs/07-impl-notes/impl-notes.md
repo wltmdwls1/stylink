@@ -165,19 +165,19 @@ logback-spring.xml
 
 ---
 
-## 3. 전화번호 암호화 처리 (AES256 + SHA-256)
+## 3. 전화번호 암호화 처리 (AES256 + HMAC-SHA256)
 
 > 🕐 **적용 시점: MemberService 회원가입 구현 시 (Stylist도 동일하게 적용)**
 
 저장 시:
 ```
 전화번호 원문 → AES256(CBC/GCM) 암호화 → phone 저장
-전화번호 원문 → SHA-256 해시           → phone_hash 저장
+전화번호 원문 → HMAC-SHA256 해시       → phone_hash 저장
 ```
 
 조회/인증 시:
 ```
-입력된 전화번호 → SHA-256 해시 → phone_hash 로 DB 조회
+입력된 전화번호 → HMAC-SHA256 해시 → phone_hash 로 DB 조회
 ```
 
 화면 표시 시:
@@ -187,6 +187,8 @@ phone → AES256 복호화 → 원문 반환
 
 - Member, Stylist 둘 다 동일하게 적용
 - AES256 키는 환경변수로 관리 (`${AES_SECRET_KEY}`)
+- HMAC 키는 AES256 키와 따로 만들어 환경변수로 관리 (이름은 Step 1에서 정함, 이유는 `docs/05-interview-qa/design-decisions.md`)
+- 해시하기 전에 하이픈을 빼서 모양을 맞춤 (`010-1234-5678`과 `01012345678`은 해시가 다름)
 - 암호화/복호화 유틸 클래스를 common 모듈에 작성
 
 ---
