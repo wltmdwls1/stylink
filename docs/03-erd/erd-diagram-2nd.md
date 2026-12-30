@@ -36,7 +36,7 @@ erDiagram
         varchar email UK "bo-api 로그인 ID"
         varchar password "BCrypt"
         varchar phone "AES256 암호화"
-        varchar phone_hash UK "SHA-256"
+        varchar phone_hash UK "HMAC-SHA256"
         varchar profile_image_url "S3"
     }
     stylist_schedule {

@@ -105,7 +105,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | password | VARCHAR(255) | NOT NULL | BCrypt 암호화된 비밀번호 |
 | name | VARCHAR(50) | NOT NULL | 이름 |
 | phone | VARCHAR(255) | NOT NULL | 전화번호 (AES256 암호화 저장, 조회 시 마스킹) — 암호화 값이 매번 달라 UNIQUE 불가 |
-| phone_hash | VARCHAR(64) | UNIQUE, NOT NULL | 전화번호 SHA-256 해시 (중복체크/검색용) |
+| phone_hash | VARCHAR(64) | UNIQUE, NOT NULL | 전화번호 HMAC-SHA256 해시 (중복체크/검색용) |
 | status | VARCHAR(20) | NOT NULL | 회원상태 (ACTIVE / WITHDRAWN) |
 | auth_status | VARCHAR(20) | NOT NULL | 인증상태 (UNVERIFIED / VERIFIED) |
 | grade | VARCHAR(20) | NOT NULL | 등급 (NORMAL / VIP) |
@@ -394,7 +394,7 @@ Product 1 ─── N ProductOption (SKU: 상품+컬러+사이즈)
 | email | VARCHAR(100) | UNIQUE, NOT NULL | 이메일 (bo-api 로그인 ID) |
 | password | VARCHAR(255) | NOT NULL | BCrypt 암호화 비밀번호 (Admin과 별도 계정 체계) |
 | phone | VARCHAR(255) | NOT NULL | AES256 암호화 전화번호 |
-| phone_hash | VARCHAR(64) | UNIQUE, NOT NULL | SHA-256 해시 (중복체크/검색용) |
+| phone_hash | VARCHAR(64) | UNIQUE, NOT NULL | HMAC-SHA256 해시 (중복체크/검색용) |
 | profile_image_url | VARCHAR(500) | | S3 이미지 URL |
 
 > Stylist는 Admin과 별도 계정 체계 — bo-api에 Stylist 계정으로 로그인하여 담당 예약 조회 + 현장 결제 요청
