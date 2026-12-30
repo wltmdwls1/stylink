@@ -51,7 +51,7 @@
 - [x] B1 프롬프트·컨텍스트 엔지니어링 ✅ (2026-12-09 완료, 노트 `ai-study/B01-prompt-context.md` — 면접 답변은 직접 작성 예정)
 - [x] B2 하네스 (Hooks, 권한, Sandbox) ★ ✅ (2026-12-19 완료, 노트 `ai-study/B02-harness.md` — 작업 1 force push deny · 2 Flyway hook · 3 테스트 꼼수 hook · 4 Stop hook · 5 재시험 + push된 V 파일 확인 · 6 CLAUDE.md 맨 위 규칙 블록·migration 폴더 규칙·진행 이력 docs/progress.md 분리)
 - [x] B3 검증 루프·AI 리뷰 ★ ✅ (2026-12-19 완료, 노트 `ai-study/B03-verification-loop.md` — Step 공통 검증 흐름(impl-notes2.md) · 테스트 파일 변경 표시 Stop hook · CI(`test`) + Ruleset PR 필수·Rebase만 · `gh pr merge` deny · 세션당 PR 1개 · 일부러 실패(빨간불·검사 없음 둘 다 BLOCKED). AI 리뷰 코멘트 봇은 API 비용 때문에 안 함 → B4에서)
-- [ ] A7-1 개인정보·인증 보안 기본 🔵 진행 중 (2026-12-29 시작, 노트 `arch-study/A07-1-privacy-auth-basics.md` — 개념 1·2 완료, 다음 시작 지점: 개념 3 전화번호 저장) → Step 1 직전 (A7 나머지는 4단계 그대로)
+- [ ] A7-1 개인정보·인증 보안 기본 🔵 진행 중 (2026-12-29 시작, 노트 `arch-study/A07-1-privacy-auth-basics.md` — 개념 1~3 완료, 다음 시작 지점: 개념 4 자주 나는 공격) → Step 1 직전 (A7 나머지는 4단계 그대로)
 - [ ] 디버깅·로그 (짧은 단원, A7-1 다음 · Step 1 직전, 2026-12-29 추가) — IntelliJ 디버거(한 줄씩 넘기기, Watches로 list 값 변화 보기, 조건부·예외 중단점, 호출 순서 보기) + 로그로 범위 좁히기. 이미 있는 `MockAuthGatewayTest`로 연습(서버·DB 불필요), 실무 주의점(공용 dev·stg에 붙여 멈추지 않기)
 
 ### 2단계 — 핵심 설계 × stylink 1차 구현 (교차)
