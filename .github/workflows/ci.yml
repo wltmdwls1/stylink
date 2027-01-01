@@ -22,3 +22,20 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew test --console=plain
+
+  # 커밋에 비밀값이 섞였는지 검사 — 푸시된 뒤에 도는 검사라, 걸리면 지우기보다 값 교체가 먼저 (A7-1)
+  # 평범한 짧은 비밀번호는 놓칠 수 있음: 통과 = 비밀값 없음이 아님
+  gitleaks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
