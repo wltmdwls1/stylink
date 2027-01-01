@@ -40,3 +40,8 @@ docs/08-study/**/*.PDF
 
 # 강의 요약 (저작권 보호 — 비공개 메모리 저장소 study-summaries/로 옮김, 다시 올리지 않기)
 docs/08-study/summaries/
+
+# 비밀값 파일 (올리지 않기 — 값 없는 안내용 .env.example만 허용)
+.env
+.env.*
+!.env.example
